@@ -60,10 +60,9 @@ fs.mkdirSync(docsAssetsDir, { recursive: true });
 cleanGeneratedAssets(rootAssetsDir);
 cleanGeneratedAssets(docsAssetsDir);
 
-// Copy dist index.html to root and docs with cache buster query string
-const buildTimestamp = Date.now();
-indexContent = indexContent.replace(/src="(\.\/assets\/index-[^"]+\.js)"/g, `src="$1?t=${buildTimestamp}"`);
-indexContent = indexContent.replace(/href="(\.\/assets\/index-[^"]+\.css)"/g, `href="$1?t=${buildTimestamp}"`);
+// Copy dist index.html to root and docs without altering the hashed module entry URL
+// (appending query params to the entry <script> URL causes dynamic chunk imports of ./assets/index-*.js
+// to evaluate the entry module twice and crash React with NotFoundError: removeChild)
 fs.mkdirSync(docsDir, { recursive: true });
 fs.writeFileSync(path.join(rootDir, 'index.html'), indexContent);
 fs.writeFileSync(path.join(docsDir, 'index.html'), indexContent);
