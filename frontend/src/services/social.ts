@@ -336,6 +336,13 @@ function isSocialProfile(value: unknown): value is SocialProfile {
     /^#[0-9a-f]{6}$/i.test(character.shoesColor) &&
     ['short', 'long', 'mohawk', 'bald', 'ponytail', 'curly', 'braids'].includes(character.hairStyle) &&
     ['none', 'glasses', 'headband', 'mask'].includes(character.accessory) &&
+    (character.piercings === undefined || (
+      typeof character.piercings === 'object' &&
+      character.piercings !== null &&
+      ['septum', 'snakebites', 'monroe', 'ears'].every(piercing =>
+        typeof character.piercings?.[piercing as keyof NonNullable<typeof character.piercings>] === 'boolean'
+      )
+    )) &&
     ['slim', 'athletic', 'heavy'].includes(character.bodyType) &&
     (!character.presentation || ['masculine', 'feminine'].includes(character.presentation)) &&
     (!character.outfit || ['streetwear', 'armor', 'formal', 'casual', 'cyberpunk', 'explorer', 'ceremonial', 'robot'].includes(character.outfit)));

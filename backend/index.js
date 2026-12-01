@@ -115,7 +115,9 @@ app.post('/api/jobs/stream', (req, res) => {
 });
 
 app.get('/api/civicwatch/media', (req, res) => {
-  res.json({ items: civicWatch.getSharedMedia(2) });
+  const requestedLimit = Number.parseInt(String(req.query.limit || '12'), 10);
+  const limit = Number.isFinite(requestedLimit) ? Math.min(12, Math.max(1, requestedLimit)) : 12;
+  res.json({ items: civicWatch.getSharedMedia(limit) });
 });
 
 app.get('/api/billboard/news', async (req, res, next) => {

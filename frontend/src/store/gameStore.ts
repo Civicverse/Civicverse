@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { secureStorage } from '../lib/secureStorage';
+import type { CharacterSpecies } from '../lib/characterSpecies';
 
 const loadCivicIdentity = async () => (await import('../lib/civicIdentity')).default;
 const loadCivicWallet = async () => (await import('../lib/civicWallet')).default;
@@ -12,7 +13,14 @@ export interface CharacterConfig {
   shoesColor: string;
   hairStyle: 'short' | 'long' | 'mohawk' | 'bald' | 'ponytail' | 'curly' | 'braids';
   accessory: 'none' | 'glasses' | 'headband' | 'mask';
+  piercings?: {
+    septum: boolean;
+    snakebites: boolean;
+    monroe: boolean;
+    ears: boolean;
+  };
   bodyType: 'slim' | 'athletic' | 'heavy';
+  species?: CharacterSpecies;
   presentation?: 'masculine' | 'feminine';
   outfit?: 'streetwear' | 'armor' | 'formal' | 'casual' | 'cyberpunk' | 'explorer' | 'ceremonial' | 'robot';
 }

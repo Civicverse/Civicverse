@@ -108,6 +108,35 @@ export const createCharacterMesh = (config: CharacterConfig & { weapon?: string 
     }
   }
 
+  const jewelryMat = new THREE.MeshStandardMaterial({
+    color: 0xd7dce5,
+    metalness: 0.82,
+    roughness: 0.24
+  });
+  if (config.accessory === 'headband') {
+    const headband = createMesh(new THREE.TorusGeometry(0.1, 0.012, 6, 20), hairMat, 0, 1.8, 0);
+    headband.rotation.x = Math.PI / 2;
+    group.add(headband);
+  } else if (config.accessory === 'mask') {
+    group.add(createMesh(new THREE.BoxGeometry(0.13, 0.075, 0.025), shirtMat, 0, 1.68, 0.14));
+  }
+  if (config.piercings?.septum) {
+    group.add(createMesh(new THREE.TorusGeometry(0.016, 0.004, 6, 12), jewelryMat, 0, 1.69, 0.14));
+  }
+  if (config.piercings?.snakebites) {
+    [-1, 1].forEach(side => {
+      group.add(createMesh(new THREE.SphereGeometry(0.009, 8, 6), jewelryMat, side * 0.035, 1.65, 0.13));
+    });
+  }
+  if (config.piercings?.monroe) {
+    group.add(createMesh(new THREE.SphereGeometry(0.009, 8, 6), jewelryMat, -0.055, 1.67, 0.13));
+  }
+  if (config.piercings?.ears) {
+    [-1, 1].forEach(side => {
+      group.add(createMesh(new THREE.TorusGeometry(0.016, 0.004, 6, 12), jewelryMat, side * 0.12, 1.73, 0.035));
+    });
+  }
+
   // Neck
   const neckGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.1, 16);
   group.add(createMesh(neckGeo, skinMat, 0, 1.6, 0));

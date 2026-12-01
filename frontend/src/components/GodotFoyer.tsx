@@ -26,7 +26,9 @@ import {
   type FoyerCharacterInstance
 } from '../lib/foyerCharacter';
 import { getRestoredUserBroadcastVideos } from '../services/mediaService';
+import { fetchGalleryArtworks } from '../services/gallery';
 import { GRAPHICS_PRESETS, getGraphicsQuality, type GraphicsQuality } from '../lib/gameGraphics';
+import { areCharacterConfigsEqual } from '../lib/characterSpecies';
 import {
   mergeGamepadInputs,
   getGamepadMoveStick,
@@ -42,6 +44,7 @@ import {
   applyCityGraphicsQuality,
   updateCityAnimation,
   updateCityBillboardStories,
+  updateCityGalleryArtworks,
   type BillboardStory
 } from './CivicCityModel';
 
@@ -257,6 +260,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     let setupError = false
     let sceneDisposed = false
     let civicWatchMediaTimer: number | undefined
+    let galleryArtworkRefreshTimer: number | undefined
+    let galleryArtworksLoaded = false
+    let galleryArtworksLoading = false
+    let lastGalleryProximityCheck = Number.NEGATIVE_INFINITY
     let billboardRotationTimer: number | undefined
 
     const showFallback = (msg: string) => {
@@ -537,14 +544,40 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     civicWatchMediaTimer = window.setInterval(() => void refreshCivicWatchMedia(), 30000);
 
+    const refreshGalleryArtworks = async () => {
+      if (galleryArtworksLoading) return;
+      galleryArtworksLoading = true;
+      try {
+        const feed = await fetchGalleryArtworks();
+        if (sceneDisposed) return;
+        updateCityGalleryArtworks(cityAnimationHandles, feed.artworks);
+        galleryArtworksLoaded = feed.errors.length < 2;
+        feed.errors.forEach(error => console.warn('[CivicGallery] Artwork source unavailable:', error));
+      } catch (error) {
+        console.error('[CivicGallery] Could not refresh wall artwork.', error);
+      } finally {
+        galleryArtworksLoading = false;
+      }
+    };
+    const handleGalleryArtworksChanged = () => {
+      if (!sceneDisposed) void refreshGalleryArtworks();
+    };
+    window.addEventListener('civicverse:gallery-artworks-updated', handleGalleryArtworksChanged);
+
     const playerGroup = new THREE.Group();
     playerGroup.position.set(0, 0, 20);
+    galleryArtworkRefreshTimer = window.setInterval(() => {
+      const { x, z } = cityAnimationHandles.galleryInterior;
+      if (Math.hypot(playerGroup.position.x - x, playerGroup.position.z - z) < 70) {
+        void refreshGalleryArtworks();
+      }
+    }, 60000);
 
     const localCharacterMesh = new THREE.Group();
     localCharacterMesh.rotation.y = Math.PI;
     playerGroup.add(localCharacterMesh);
     let localCharacter: FoyerCharacterInstance | null = null;
-    void loadFoyerCharacterAsset(user?.character?.outfit).then(asset => {
+    void loadFoyerCharacterAsset(user?.character).then(asset => {
       if (sceneDisposed) return;
       localCharacter = createFoyerCharacterInstance(asset, user?.character);
       localCharacterMesh.add(localCharacter.root);
@@ -570,7 +603,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       nametag: THREE.Sprite;
       bubble?: THREE.Sprite;
       bubbleMessageId?: string;
-      characterRef: CharacterConfig | undefined;
+      characterConfig: CharacterConfig | undefined;
       username: string;
       targetPos: THREE.Vector3;
       targetRotY: number;
@@ -605,7 +638,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       remote: RemotePlayerVisual,
       characterConfig?: CharacterConfig
     ) => {
-      void loadFoyerCharacterAsset(characterConfig?.outfit).then(asset => {
+      void loadFoyerCharacterAsset(characterConfig).then(asset => {
         if (sceneDisposed || remoteMeshes.get(playerId) !== remote) return;
         const character = createFoyerCharacterInstance(asset, characterConfig);
         remote.character = character;
@@ -755,7 +788,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     let lastVehicleImpactAt = -Infinity;
     const roadSurfaceHeight = 0.08;
     const getGroundHeight = (x: number, z: number) => {
-      const { bridge } = cityAnimationHandles;
+      const { bridge, galleryInterior } = cityAnimationHandles;
+      if (
+        Math.abs(x - galleryInterior.x) <= galleryInterior.halfWidth &&
+        Math.abs(z - galleryInterior.z) <= galleryInterior.halfDepth
+      ) return galleryInterior.floorHeight;
       const distance = x * bridge.axisX + z * bridge.axisZ;
       const lateral = x * bridge.sideX + z * bridge.sideZ;
       return distance >= bridge.startDistance && distance <= bridge.endDistance &&
@@ -921,6 +958,17 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           cameraModeRef.current = '3RD';
           setCameraMode('3RD');
           if (document.pointerLockElement) document.exitPointerLock();
+          return;
+        }
+
+        if (
+          Math.hypot(
+            playerGroup.position.x - cityAnimationHandles.galleryInterior.x,
+            playerGroup.position.z - cityAnimationHandles.galleryInterior.entranceZ
+          ) < 5
+        ) {
+          if (document.pointerLockElement) document.exitPointerLock();
+          window.dispatchEvent(new Event('civicverse:open-gallery-channel'));
           return;
         }
 
@@ -1234,6 +1282,18 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       }
       return undefined;
     };
+    const findGalleryPortal = (pointer: THREE.Vector2) => {
+      playerRaycaster.setFromCamera(pointer, camera);
+      const hits = playerRaycaster.intersectObjects(scene.children.filter(object => object !== playerGroup), true);
+      for (const hit of hits) {
+        let target: THREE.Object3D | null = hit.object;
+        while (target) {
+          if (target.userData.galleryPortal === true) return true;
+          target = target.parent;
+        }
+      }
+      return false;
+    };
     const fireWeaponAt = (aimPointer: THREE.Vector2) => {
       const now = performance.now();
       const slot = activeSlotRef.current;
@@ -1278,6 +1338,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         ? new THREE.Vector2(0, 0)
         : new THREE.Vector2(((e.clientX - bounds.left) / bounds.width) * 2 - 1, -((e.clientY - bounds.top) / bounds.height) * 2 + 1);
       if (e.button === 0) {
+        if (findGalleryPortal(aimPointer)) {
+          if (document.pointerLockElement) document.exitPointerLock();
+          window.dispatchEvent(new Event('civicverse:open-gallery-channel'));
+          return;
+        }
         const billboardStory = findBillboardStory(aimPointer);
         if (billboardStory) {
           if (document.pointerLockElement) document.exitPointerLock();
@@ -1404,13 +1469,35 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const centerAim = new THREE.Vector2(0, 0);
     renderScaleRef.current = renderer.getPixelRatio();
 
-    const animate = (timestamp = performance.now()) => {
+    let animate: (timestamp?: number) => void;
+    let isRenderLoopActive = !document.hidden;
+    const onVisibilityChange = () => {
+      isRenderLoopActive = !document.hidden;
+      if (isRenderLoopActive) {
+        clock.getDelta();
+        lastFrameTime = performance.now();
+        frameId = requestAnimationFrame(animate);
+      } else {
+        cancelAnimationFrame(frameId);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    animate = (timestamp = performance.now()) => {
+      if (!isRenderLoopActive) return;
       frameId = requestAnimationFrame(animate);
       if (timestamp - lastFrameTime < targetFrameDuration - 0.25) return;
       lastFrameTime = timestamp;
       try {
         const delta = clock.getDelta();
         const elapsed = clock.getElapsedTime();
+        if (!galleryArtworksLoaded && elapsed - lastGalleryProximityCheck > 1) {
+          lastGalleryProximityCheck = elapsed;
+          const { x, z } = cityAnimationHandles.galleryInterior;
+          if (Math.hypot(playerGroup.position.x - x, playerGroup.position.z - z) < 70) {
+            void refreshGalleryArtworks();
+          }
+        }
         const gamepad = typeof navigator.getGamepads === 'function'
           ? mergeGamepadInputs(navigator.getGamepads())
           : undefined;
@@ -1777,7 +1864,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               character: null,
               lastShotAt: 0,
               nametag: tag,
-              characterRef: p.character,
+              characterConfig: p.character,
               username: p.username,
               targetPos: new THREE.Vector3(p.position.x, p.position.y, p.position.z),
               targetRotY: p.rotation.y,
@@ -1786,10 +1873,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             remoteMeshes.set(pId, remoteObj);
             attachRemoteCharacter(pId, remoteObj, p.character);
           } else {
-            if (remoteObj.characterRef !== p.character) {
+            if (!areCharacterConfigsEqual(remoteObj.characterConfig, p.character)) {
               remoteObj.character?.dispose();
               remoteObj.character = null;
-              remoteObj.characterRef = p.character;
+              remoteObj.characterConfig = p.character;
               attachRemoteCharacter(pId, remoteObj, p.character);
             }
 
@@ -2006,9 +2093,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     return () => {
       sceneDisposed = true;
       window.removeEventListener('civicverse:graphics-quality-change', onGraphicsQualityChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('billboard_broadcast_changed', handleBillboardBroadcast);
       window.removeEventListener('civicverse_videos_changed', handleBillboardBroadcast);
+      window.removeEventListener('civicverse:gallery-artworks-updated', handleGalleryArtworksChanged);
       if (civicWatchMediaTimer !== undefined) window.clearInterval(civicWatchMediaTimer);
+      if (galleryArtworkRefreshTimer !== undefined) window.clearInterval(galleryArtworkRefreshTimer);
       if (billboardRotationTimer !== undefined) window.clearInterval(billboardRotationTimer);
       cancelAnimationFrame(frameId);
       canvasElement.removeEventListener('mousedown', onCanvasMouseDown);

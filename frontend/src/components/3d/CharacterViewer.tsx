@@ -1,28 +1,82 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterConfig } from '../../store/gameStore';
+import {
+  AVATAR_BACKDROP_CHANGE_EVENT,
+  getLocalAvatarBackdrop
+} from '../../lib/localAvatarBackdrop';
 import {
   createFoyerCharacterInstance,
   loadFoyerCharacterAsset,
   type FoyerCharacterInstance
 } from '../../lib/foyerCharacter';
-import { loadFoyerWeaponModel } from '../../lib/foyerWeapons';
 
 interface CharacterViewerProps {
   config: CharacterConfig;
   className?: string;
   animate?: boolean;
   scale?: number;
+  withLocalBackdrop?: boolean;
 }
 
-export function CharacterViewer({ config, className = '', animate = true, scale = 1 }: CharacterViewerProps) {
+export function CharacterViewer({
+  config,
+  className = '',
+  animate = true,
+  scale = 1,
+  withLocalBackdrop = false
+}: CharacterViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const characterGroupRef = useRef<THREE.Group | null>(null);
+  const contactShadowRef = useRef<THREE.Mesh | null>(null);
+  const backdropXPositionRef = useRef(0);
   const animationFrameRef = useRef<number | null>(null);
   const characterInstanceRef = useRef<FoyerCharacterInstance | null>(null);
-  const previewWeaponRef = useRef<{ group: THREE.Group; grip: THREE.Vector3 } | null>(null);
-  const previewHandPositionRef = useRef(new THREE.Vector3());
+  const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
+  const standingBackdrop = withLocalBackdrop && Boolean(backdropUrl);
+
+  useEffect(() => {
+    if (!withLocalBackdrop) return;
+
+    let active = true;
+    let objectUrl: string | null = null;
+    let loadVersion = 0;
+    const loadBackdrop = async () => {
+      const currentVersion = ++loadVersion;
+      try {
+        const backdrop = await getLocalAvatarBackdrop();
+        if (!active || currentVersion !== loadVersion) return;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = backdrop ? URL.createObjectURL(backdrop) : null;
+        setBackdropUrl(objectUrl);
+      } catch (error) {
+        console.error('[CharacterViewer] Could not load the local backdrop.', error);
+      }
+    };
+
+    void loadBackdrop();
+    window.addEventListener(AVATAR_BACKDROP_CHANGE_EVENT, loadBackdrop);
+    return () => {
+      active = false;
+      window.removeEventListener(AVATAR_BACKDROP_CHANGE_EVENT, loadBackdrop);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [withLocalBackdrop]);
+
+  useEffect(() => {
+    const backdropX = standingBackdrop ? backdropXPositionRef.current : 0;
+    if (characterGroupRef.current) {
+      characterGroupRef.current.position.x = backdropX;
+      characterGroupRef.current.position.y = 0;
+      characterGroupRef.current.rotation.y = 0;
+    }
+    if (contactShadowRef.current) {
+      contactShadowRef.current.position.x = backdropX;
+      contactShadowRef.current.visible = standingBackdrop;
+    }
+  }, [standingBackdrop]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -32,64 +86,115 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
     // Transparent background for overlay
     // scene.background = null; 
 
-    const camera = new THREE.PerspectiveCamera(45, containerRef.current.clientWidth / containerRef.current.clientHeight, 0.1, 100);
-    camera.position.set(1.35, 1.2, 3.5);
-    camera.lookAt(0, 0.9, 0);
+    const camera = new THREE.PerspectiveCamera(withLocalBackdrop ? 66 : 45, containerRef.current.clientWidth / containerRef.current.clientHeight, 0.1, 100);
+    camera.position.set(1.35, withLocalBackdrop ? 2.21 : 1.2, 3.5);
+    camera.lookAt(0, withLocalBackdrop ? 2.11 : 0.9, 0);
+    const getBackdropXPosition = () => {
+      camera.updateMatrixWorld(true);
+      const targetNdcX = -0.06;
+      const probeY = scale * 0.9;
+      const centerX = new THREE.Vector3(0, probeY, 0).project(camera).x;
+      const unitX = new THREE.Vector3(1, probeY, 0).project(camera).x;
+      return (targetNdcX - centerX) / (unitX - centerX);
+    };
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.enabled = false;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
       containerRef.current.appendChild(renderer.domElement);
       rendererRef.current = renderer;
 
-    // --- Lighting (Cinematic) ---
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+    const roomEnvironment = new RoomEnvironment();
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const environmentTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+    roomEnvironment.dispose();
+    pmremGenerator.dispose();
+    scene.environment = environmentTarget.texture;
+
+    const ambientLight = new THREE.HemisphereLight(0xc9e7ff, 0x21182b, withLocalBackdrop ? 0.75 : 0.85);
     scene.add(ambientLight);
 
-    const mainLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    mainLight.position.set(2, 5, 5);
-    mainLight.castShadow = true;
-    mainLight.shadow.mapSize.width = 1024;
-    mainLight.shadow.mapSize.height = 1024;
+    const mainLight = new THREE.DirectionalLight(
+      withLocalBackdrop ? 0xcbe8ff : 0xffead8,
+      withLocalBackdrop ? 1.55 : 2.2
+    );
+    mainLight.position.set(3, 5, 4);
     scene.add(mainLight);
 
-    const rimLight = new THREE.SpotLight(0x00d9ff, 2);
-    rimLight.position.set(-5, 5, -5);
-    rimLight.lookAt(0, 0, 0);
+    const rimLight = new THREE.DirectionalLight(0x36dfff, withLocalBackdrop ? 1.35 : 1.7);
+    rimLight.position.set(-4, 3, -3);
     scene.add(rimLight);
 
-    const fillLight = new THREE.SpotLight(0xff006e, 1.5);
-    fillLight.position.set(5, 0, 2);
-    fillLight.lookAt(0, 0, 0);
+    const fillLight = new THREE.DirectionalLight(0xff4f93, withLocalBackdrop ? 0.45 : 0.7);
+    fillLight.position.set(4, 1, 2);
     scene.add(fillLight);
+
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = 128;
+    shadowCanvas.height = 128;
+    const shadowContext = shadowCanvas.getContext('2d');
+    if (shadowContext) {
+      const gradient = shadowContext.createRadialGradient(64, 64, 4, 64, 64, 60);
+      gradient.addColorStop(0, 'rgba(2, 8, 15, 0.88)');
+      gradient.addColorStop(0.48, 'rgba(2, 8, 15, 0.5)');
+      gradient.addColorStop(1, 'rgba(2, 8, 15, 0)');
+      shadowContext.fillStyle = gradient;
+      shadowContext.fillRect(0, 0, 128, 128);
+    }
+    const shadowTexture = new THREE.CanvasTexture(shadowCanvas);
+    const shadowMaterial = new THREE.MeshBasicMaterial({
+      map: shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      opacity: 0.95,
+      toneMapped: false
+    });
+    const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.36), shadowMaterial);
+    contactShadow.scale.setScalar(scale);
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.set(0, 0.006, 0.12);
+    contactShadow.visible = false;
+    contactShadow.renderOrder = -1;
+    scene.add(contactShadow);
+    contactShadowRef.current = contactShadow;
 
     // --- Character Group ---
     const characterGroup = new THREE.Group();
     characterGroup.scale.set(scale, scale, scale);
     scene.add(characterGroup);
     characterGroupRef.current = characterGroup;
+    const updateBackdropPlacement = () => {
+      const backdropX = standingBackdrop ? getBackdropXPosition() : 0;
+      backdropXPositionRef.current = backdropX;
+      characterGroup.position.x = backdropX;
+      characterGroup.position.y = 0;
+      characterGroup.rotation.y = 0;
+      contactShadow.position.x = backdropX;
+      contactShadow.visible = Boolean(withLocalBackdrop && backdropUrl);
+    };
+    updateBackdropPlacement();
 
       // --- Animation Loop ---
     let time = 0;
     const clock = new THREE.Clock();
-    const loop = () => {
+    let lastRenderedAt = 0;
+    const loop = (timestamp = performance.now()) => {
       animationFrameRef.current = requestAnimationFrame(loop);
+      if (document.hidden || timestamp - lastRenderedAt < 1000 / 30) return;
+      lastRenderedAt = timestamp;
       const delta = clock.getDelta();
       time += delta;
 
       if (characterGroupRef.current) {
         if (animate) {
-          characterGroupRef.current.position.y = Math.sin(time * 0.5) * 0.02;
-          characterGroupRef.current.rotation.y = Math.sin(time * 0.2) * 0.1;
-        }
-        characterInstanceRef.current?.update(delta);
-        const character = characterInstanceRef.current;
-        const previewWeapon = previewWeaponRef.current;
-        if (character && previewWeapon) {
-          const handPosition = character.weaponAnchor.getWorldPosition(previewHandPositionRef.current);
-          characterGroupRef.current.worldToLocal(handPosition);
-          previewWeapon.group.position.copy(handPosition).sub(previewWeapon.grip);
+          characterGroupRef.current.position.y = standingBackdrop ? 0 : Math.sin(time * 0.5) * 0.02;
+          characterGroupRef.current.rotation.y = standingBackdrop ? 0 : Math.sin(time * 0.2) * 0.1;
+          characterInstanceRef.current?.update(delta);
         }
       }
 
@@ -103,18 +208,29 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
       camera.aspect = containerRef.current.clientWidth / containerRef.current.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
+      updateBackdropPlacement();
     };
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(containerRef.current);
     window.addEventListener('resize', handleResize);
 
       return () => {
         try {
           if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+          environmentTarget.dispose();
+          scene.remove(contactShadow);
+          contactShadow.geometry.dispose();
+          shadowMaterial.dispose();
+          shadowTexture.dispose();
+          contactShadowRef.current = null;
           if (rendererRef.current) {
             rendererRef.current.dispose();
             if (containerRef.current && rendererRef.current.domElement.parentNode === containerRef.current) {
               containerRef.current.removeChild(rendererRef.current.domElement);
             }
+            rendererRef.current = null;
           }
+          resizeObserver.disconnect();
         } catch (e) {
           // eslint-disable-next-line no-console
           console.error('[CharacterViewer] cleanup error', e);
@@ -129,9 +245,9 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
         try { rendererRef.current.dispose(); containerRef.current.removeChild(rendererRef.current.domElement); } catch(_) {}
         rendererRef.current = null;
       }
-      return undefined as any;
+      return undefined;
     }
-  }, []);
+  }, [animate, scale, standingBackdrop, withLocalBackdrop]);
 
   // --- Character Construction ---
   useEffect(() => {
@@ -140,35 +256,54 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
 
     characterInstanceRef.current?.dispose();
     characterInstanceRef.current = null;
-    previewWeaponRef.current = null;
     while (characterGroup.children.length > 0) {
       characterGroup.remove(characterGroup.children[0]);
     }
 
     let cancelled = false;
-    void Promise.all([
-      loadFoyerCharacterAsset(config.outfit),
-      loadFoyerWeaponModel(3)
-    ]).then(([asset, weaponModel]) => {
+    void loadFoyerCharacterAsset(config).then(asset => {
       if (cancelled) return;
-      const instance = createFoyerCharacterInstance(asset, config);
+      const instance = createFoyerCharacterInstance(asset, config, { preview: true });
       characterInstanceRef.current = instance;
-      const weapon = new THREE.Group();
-      weapon.add(weaponModel.model.clone(true));
-      previewWeaponRef.current = { group: weapon, grip: weaponModel.primaryGrip };
       characterGroup.add(instance.root);
-      characterGroup.add(weapon);
+      characterGroup.position.x = standingBackdrop ? backdropXPositionRef.current : 0;
+      characterGroup.position.y = 0;
+      characterGroup.rotation.y = 0;
     }).catch(error => {
-      console.error('[CharacterViewer] Could not load the character or preview weapon.', error);
+      console.error('[CharacterViewer] Could not load the character.', error);
     });
 
     return () => {
       cancelled = true;
       characterInstanceRef.current?.dispose();
       characterInstanceRef.current = null;
-      previewWeaponRef.current = null;
     };
-  }, [config]);
+  }, [config, standingBackdrop]);
 
-  return <div ref={containerRef} className={`w-full h-full ${className}`} />;
+  return (
+    <div className={`relative h-full w-full overflow-hidden ${className}`}>
+      {withLocalBackdrop && backdropUrl && (
+        <div className="absolute inset-0" aria-hidden="true">
+          <div
+            className="absolute left-1/2 top-0 h-full max-w-full -translate-x-1/2 overflow-hidden"
+            style={{ aspectRatio: '608 / 1080' }}
+          >
+            <video
+              key={backdropUrl}
+              src={backdropUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+              className="absolute inset-0 h-full w-full object-cover"
+              style={{ objectPosition: 'center 55%', transform: 'scale(1.05)' }}
+              onError={event => console.error('[CharacterViewer] Avatar backdrop video failed to load.', event.currentTarget.error)}
+            />
+          </div>
+        </div>
+      )}
+      <div ref={containerRef} className="absolute inset-0 z-[1]" />
+    </div>
+  );
 }

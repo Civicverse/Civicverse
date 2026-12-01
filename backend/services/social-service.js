@@ -339,6 +339,24 @@ router.get('/explore', (req, res) => {
   res.json({ posts })
 })
 
+router.get('/gallery', (_req, res) => {
+  const artworks = store.posts
+    .filter(post => post.media && typeof post.media.url === 'string' && /^image\//.test(post.media.mimeType))
+    .slice()
+    .reverse()
+    .map(post => ({
+      id: post.id,
+      authorId: post.authorId,
+      authorName: store.profiles[post.authorId]?.username || post.authorName || post.authorId,
+      title: post.media.name,
+      description: typeof post.content === 'string' ? post.content : '',
+      imageUrl: post.media.url,
+      mimeType: post.media.mimeType,
+      createdAt: post.createdAt
+    }))
+  res.json({ artworks })
+})
+
 router.post('/relationships', verifySignedAction, (req, res) => {
   const action = req.socialAction
   const targetId = typeof action.targetId === 'string' ? action.targetId.trim() : ''

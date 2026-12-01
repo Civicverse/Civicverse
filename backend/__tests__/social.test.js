@@ -117,6 +117,13 @@ test('signed profiles, feed, media, reactions, groups, and replay checks work en
   assert.equal(exploreFeed.posts[0].authorName, 'Alice')
   assert.equal('reactions' in exploreFeed.posts[0], false)
 
+  const galleryFeed = await (await request('/gallery')).json()
+  assert.equal(galleryFeed.artworks.length, 1)
+  assert.equal(galleryFeed.artworks[0].id, post.id)
+  assert.equal(galleryFeed.artworks[0].title, 'pixel.png')
+  assert.equal(galleryFeed.artworks[0].authorName, 'Alice')
+  assert.equal(galleryFeed.artworks[0].imageUrl, post.media.url)
+
   const followResponse = await request('/relationships', 'POST', sign(bob, {
     relationshipType: 'follow', operation: 'request', targetId: alice.civicId
   }))

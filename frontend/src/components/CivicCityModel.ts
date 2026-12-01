@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils';
 import { GRAPHICS_PRESETS, type GraphicsQuality } from '../lib/gameGraphics';
+import type { GalleryArtwork } from '../services/gallery';
 
 export interface BillboardStory {
   id: string;
@@ -17,6 +18,95 @@ export interface BillboardStory {
   mimeType?: string;
   reward?: string;
   timestamp?: string;
+}
+
+export function updateCityGalleryArtworks(
+  handles: Pick<CityAnimationHandles, 'galleryArtworkGroup'>,
+  artworks: GalleryArtwork[]
+): void {
+  const group = handles.galleryArtworkGroup;
+  const signature = artworks.map(artwork => `${artwork.id}:${artwork.imageUrl}`).join('|');
+  if (group.userData.artworkSignature === signature) return;
+  group.userData.artworkSignature = signature;
+
+  group.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.forEach(material => {
+      if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose();
+      material.dispose();
+    });
+  });
+  group.clear();
+  if (!artworks.length) return;
+
+  const wallWidth = 19.5;
+  const wallDepth = 17.5;
+  const wallHeight = 5.7;
+  const artworksPerWall = Math.ceil(artworks.length / 3);
+  const columns = Math.max(1, Math.ceil(Math.sqrt(artworksPerWall * (wallWidth / wallHeight))));
+  const rows = Math.ceil(artworksPerWall / columns);
+  const slotWidth = wallWidth / columns;
+  const slotHeight = wallHeight / rows;
+  const frameWidth = Math.min(2.6, slotWidth * 0.82);
+  const frameHeight = Math.min(1.9, slotHeight * 0.82);
+  const loader = new THREE.TextureLoader();
+  const backingMaterial = new THREE.MeshStandardMaterial({
+    color: 0x152235,
+    metalness: 0.68,
+    roughness: 0.32,
+    emissive: 0x07121d,
+    emissiveIntensity: 0.25
+  });
+
+  artworks.forEach((artwork, index) => {
+    const wall = index % 3;
+    const indexOnWall = Math.floor(index / 3);
+    const column = indexOnWall % columns;
+    const row = Math.floor(indexOnWall / columns);
+    const x = -wallWidth / 2 + (column + 0.5) * slotWidth;
+    const z = -wallDepth / 2 + (column + 0.5) * slotWidth;
+    const y = 1.25 + (row + 0.5) * slotHeight;
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(frameWidth + 0.18, frameHeight + 0.18, 0.16),
+      backingMaterial
+    );
+    if (wall === 0) frame.position.set(x, y, -10.92);
+    else if (wall === 1) {
+      frame.position.set(-11.92, y, z);
+      frame.rotation.y = Math.PI / 2;
+    } else {
+      frame.position.set(11.92, y, z);
+      frame.rotation.y = -Math.PI / 2;
+    }
+    group.add(frame);
+
+    const imageMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false });
+    const image = new THREE.Mesh(new THREE.PlaneGeometry(frameWidth, frameHeight), imageMaterial);
+    image.position.copy(frame.position);
+    image.rotation.copy(frame.rotation);
+    image.position.add(new THREE.Vector3(0, 0, 0.1).applyEuler(frame.rotation));
+    image.userData.galleryArtworkId = artwork.id;
+    image.userData.galleryArtworkTitle = artwork.title;
+    group.add(image);
+
+    loader.load(
+      artwork.imageUrl,
+      texture => {
+        if (!image.parent) {
+          texture.dispose();
+          return;
+        }
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        imageMaterial.map = texture;
+        imageMaterial.needsUpdate = true;
+      },
+      undefined,
+      error => console.warn(`[CivicGallery] Could not load artwork "${artwork.title}".`, error)
+    );
+  });
 }
 
 export interface BillboardHandle {
@@ -63,11 +153,22 @@ export interface CityAnimationHandles {
   nebulaGroup?: THREE.Group;
   moonGroup?: THREE.Group;
   beaconLights: THREE.Mesh[];
-  streetSpotLights?: THREE.SpotLight[];
+  streetSpotLights: THREE.SpotLight[];
+  streetLightLimit: number;
+  lastStreetLightUpdate: number;
   trafficSignals: TrafficSignalMaterials;
   puddles: THREE.InstancedMesh;
   vehicles: DriveableVehicleHandle[];
   collisionObstacles: CollisionObstacle[];
+  galleryArtworkGroup: THREE.Group;
+  galleryInterior: {
+    x: number;
+    z: number;
+    halfWidth: number;
+    halfDepth: number;
+    floorHeight: number;
+    entranceZ: number;
+  };
   bridge: SkyBridgeHandle;
 }
 
@@ -1631,6 +1732,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   const billboards: BillboardHandle[] = [];
   const beaconLights: THREE.Mesh[] = [];
+  const streetSpotLights: THREE.SpotLight[] = [];
   const vehicles: DriveableVehicleHandle[] = [];
   const collisionObstacles: CollisionObstacle[] = [];
 
@@ -2765,6 +2867,108 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     }
   };
 
+  const galleryWorldPosition = uToWorld(-35, 95);
+  const galleryGroup = new THREE.Group();
+  galleryGroup.name = 'CivicGalleryBuilding';
+  galleryGroup.position.set(galleryWorldPosition.x, 0, galleryWorldPosition.z);
+  cityGroup.add(galleryGroup);
+  const galleryArtworkGroup = new THREE.Group();
+  galleryArtworkGroup.name = 'CivicGalleryArtwork';
+  galleryGroup.add(galleryArtworkGroup);
+  const galleryWallMaterial = new THREE.MeshStandardMaterial({ color: 0xd7d1c5, roughness: 0.82 });
+  const galleryFloorMaterial = new THREE.MeshStandardMaterial({ color: 0x343b4b, roughness: 0.75 });
+  const galleryFrameMaterial = new THREE.MeshStandardMaterial({
+    color: 0x162234,
+    metalness: 0.72,
+    roughness: 0.3,
+    emissive: 0x0b2630,
+    emissiveIntensity: 0.35
+  });
+  const galleryTrimMaterial = new THREE.MeshStandardMaterial({
+    color: 0x61e8ee,
+    metalness: 0.55,
+    roughness: 0.3,
+    emissive: 0x168c9b,
+    emissiveIntensity: 1.25
+  });
+  const addGalleryBox = (
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    galleryGroup.add(mesh);
+    return mesh;
+  };
+  addGalleryBox(25, 0.36, 23, 0, 0.18, 0, galleryFloorMaterial);
+  addGalleryBox(25, 8, 0.42, 0, 4, -11.3, galleryWallMaterial);
+  addGalleryBox(0.42, 8, 23, -12.3, 4, 0, galleryWallMaterial);
+  addGalleryBox(0.42, 8, 23, 12.3, 4, 0, galleryWallMaterial);
+  addGalleryBox(10, 8, 0.42, -7.5, 4, 11.3, galleryWallMaterial);
+  addGalleryBox(10, 8, 0.42, 7.5, 4, 11.3, galleryWallMaterial);
+  addGalleryBox(5.8, 0.9, 0.62, 0, 7.55, 11.3, galleryFrameMaterial);
+  addGalleryBox(0.5, 8, 0.7, -2.9, 4, 11.15, galleryTrimMaterial);
+  addGalleryBox(0.5, 8, 0.7, 2.9, 4, 11.15, galleryTrimMaterial);
+  addGalleryBox(27, 0.38, 0.8, 0, 8, 11.2, galleryFrameMaterial);
+
+  const gallerySignCanvas = document.createElement('canvas');
+  gallerySignCanvas.width = 1024;
+  gallerySignCanvas.height = 192;
+  const gallerySignContext = gallerySignCanvas.getContext('2d');
+  if (gallerySignContext) {
+    gallerySignContext.fillStyle = '#07121e';
+    gallerySignContext.fillRect(0, 0, gallerySignCanvas.width, gallerySignCanvas.height);
+    gallerySignContext.strokeStyle = '#61e8ee';
+    gallerySignContext.lineWidth = 8;
+    gallerySignContext.strokeRect(8, 8, gallerySignCanvas.width - 16, gallerySignCanvas.height - 16);
+    gallerySignContext.font = 'bold 76px sans-serif';
+    gallerySignContext.textAlign = 'center';
+    gallerySignContext.textBaseline = 'middle';
+    gallerySignContext.fillStyle = '#e9fcff';
+    gallerySignContext.shadowColor = '#19d8ea';
+    gallerySignContext.shadowBlur = 18;
+    gallerySignContext.fillText('CIVIC GALLERY', gallerySignCanvas.width / 2, 85);
+    gallerySignContext.font = 'bold 25px monospace';
+    gallerySignContext.fillStyle = '#61e8ee';
+    gallerySignContext.shadowBlur = 0;
+    gallerySignContext.fillText('E  ·  OPEN ART CHANNEL', gallerySignCanvas.width / 2, 152);
+  }
+  const gallerySignTexture = new THREE.CanvasTexture(gallerySignCanvas);
+  gallerySignTexture.colorSpace = THREE.SRGBColorSpace;
+  const gallerySign = new THREE.Mesh(
+    new THREE.PlaneGeometry(8.5, 1.6),
+    new THREE.MeshBasicMaterial({ map: gallerySignTexture, toneMapped: false, side: THREE.DoubleSide })
+  );
+  gallerySign.position.set(0, 6.55, 11.54);
+  gallerySign.userData.galleryPortal = true;
+  galleryGroup.add(gallerySign);
+  addGalleryBox(1.1, 0.16, 19, 0, 0.42, 0, galleryTrimMaterial);
+  const galleryLight = new THREE.PointLight(0xffddb0, 7, 38, 2);
+  galleryLight.position.set(0, 6.5, 0);
+  galleryGroup.add(galleryLight);
+
+  for (const obstacle of [
+    { x: 0, z: -11.3, halfWidth: 12.5, halfDepth: 0.3 },
+    { x: -12.3, z: 0, halfWidth: 0.3, halfDepth: 11.5 },
+    { x: 12.3, z: 0, halfWidth: 0.3, halfDepth: 11.5 },
+    { x: -7.5, z: 11.3, halfWidth: 5, halfDepth: 0.3 },
+    { x: 7.5, z: 11.3, halfWidth: 5, halfDepth: 0.3 }
+  ]) {
+    collisionObstacles.push({
+      ...obstacle,
+      x: obstacle.x + galleryWorldPosition.x,
+      z: obstacle.z + galleryWorldPosition.z,
+      rotationY: 0
+    });
+  }
+
   // Build the 4 Core Skyscrapers around Roundabout with JUMBOTRONS MOUNTED ON BUILDINGS FACING THE PLAYER
   // Left Skyscraper (u = -42, v = 42 -> x = 0, z = 59.4): Jumbotron faces toward SW avenue and roundabout
   buildSkyscraperTower(-42, 42, 110.0, {
@@ -3518,6 +3722,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         // Warm Downward Illuminating Light Pool
         if (p % 4 === 0) {
           const streetLight = new THREE.SpotLight(0xffe2b5, 75, 38, Math.PI / 4, 0.45, 1.8);
+          streetLight.visible = false;
           streetLight.position.set(headX, 7.4, headZ);
           streetLight.target.position.set(
             headX + armDirection.x * 2,
@@ -3525,6 +3730,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
             headZ + armDirection.z * 2
           );
           cityGroup.add(streetLight, streetLight.target);
+          streetSpotLights.push(streetLight);
 
           if (p % 8 === 0) {
             const beamDirection = streetLight.position.clone()
@@ -3659,6 +3865,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     lightGeometries.push(lens);
 
     const rLight = new THREE.SpotLight(0xffe2b5, 75, 36, Math.PI / 4, 0.45, 1.8);
+    rLight.visible = false;
     rLight.position.set(headX, 7.2, headZ);
     rLight.target.position.set(
       headX + armDirection.x * 4,
@@ -3666,6 +3873,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       headZ + armDirection.z * 4
     );
     cityGroup.add(rLight, rLight.target);
+    streetSpotLights.push(rLight);
   }
 
   // -----------------------------------------------------------------------
@@ -4276,10 +4484,22 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     nebulaGroup: celestial.nebulaGroup,
     moonGroup: celestial.moonGroup,
     beaconLights,
+    streetSpotLights,
+    streetLightLimit: GRAPHICS_PRESETS[quality].streetLightCount,
+    lastStreetLightUpdate: Number.NEGATIVE_INFINITY,
     trafficSignals,
     puddles,
     vehicles,
     collisionObstacles,
+    galleryArtworkGroup,
+    galleryInterior: {
+      x: galleryWorldPosition.x,
+      z: galleryWorldPosition.z,
+      halfWidth: 12.5,
+      halfDepth: 11.5,
+      floorHeight: 0.36,
+      entranceZ: galleryWorldPosition.z + 11.5
+    },
     bridge
   };
 }
@@ -4291,6 +4511,8 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 export function applyCityGraphicsQuality(handles: CityAnimationHandles, quality: GraphicsQuality): void {
   const preset = GRAPHICS_PRESETS[quality];
   handles.puddles.count = preset.puddleCount;
+  handles.streetLightLimit = preset.streetLightCount;
+  handles.lastStreetLightUpdate = Number.NEGATIVE_INFINITY;
   handles.fogBanks.forEach((bank, index) => {
     bank.sprite.visible = index < preset.fogBankCount;
   });
@@ -4310,6 +4532,22 @@ export function updateCityAnimation(
   if (playerPos) {
     handles.fogBankGroup.position.copy(playerPos);
     handles.cloudGroup.position.copy(playerPos);
+    if (elapsed - handles.lastStreetLightUpdate >= 0.35) {
+      const activeLights = new Set(
+        handles.streetSpotLights
+          .map(light => ({
+            light,
+            distanceSquared: light.position.distanceToSquared(playerPos)
+          }))
+          .sort((first, second) => first.distanceSquared - second.distanceSquared)
+          .slice(0, handles.streetLightLimit)
+          .map(({ light }) => light)
+      );
+      handles.streetSpotLights.forEach(light => {
+        light.visible = activeLights.has(light);
+      });
+      handles.lastStreetLightUpdate = elapsed;
+    }
   }
   handles.fogBanks.forEach(bank => {
     if (!bank.sprite.visible) return;

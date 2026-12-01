@@ -13,6 +13,7 @@ export interface GraphicsPreset {
   fogBankCount: number;
   cloudCount: number;
   puddleCount: number;
+  streetLightCount: number;
 }
 
 const STORAGE_KEY = 'civicverse.graphics-quality.v1';
@@ -30,7 +31,8 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     fogDensity: 0.0003,
     fogBankCount: 0,
     cloudCount: 3,
-    puddleCount: 24
+    puddleCount: 24,
+    streetLightCount: 2
   },
   medium: {
     label: 'Medium',
@@ -39,12 +41,13 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     minPixelRatio: 0.6,
     shadows: false,
     shadowMapSize: 512,
-    antiAliasing: true,
+    antiAliasing: false,
     bloom: false,
     fogDensity: 0.00042,
     fogBankCount: 2,
     cloudCount: 6,
-    puddleCount: 56
+    puddleCount: 56,
+    streetLightCount: 4
   },
   high: {
     label: 'High',
@@ -58,7 +61,8 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     fogDensity: 0.00058,
     fogBankCount: 4,
     cloudCount: 10,
-    puddleCount: 100
+    puddleCount: 100,
+    streetLightCount: 8
   }
 };
 

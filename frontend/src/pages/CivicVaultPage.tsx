@@ -64,6 +64,8 @@ import {
   setFoyerFmSharingEnabled
 } from '../services/mediaService'
 
+const VAULT_DEFAULT_BACKGROUND_VIDEO_URL = 'https://mylivewallpapers.com/wp-content/uploads/Lifestyle/PREVIEW-Apartment-Night-Rain.mp4'
+
 export interface UserSong {
   id: string
   title: string
@@ -1338,15 +1340,15 @@ export default function CivicVaultPage() {
         </>
       ) : (
         <>
-          {/* Atmospheric Background (Default GIF is visible & translucent through all panels when NO custom theme is active) */}
-          <div
-            className="fixed inset-0 z-0 pointer-events-none opacity-80 transition-opacity duration-700"
-            style={{
-              backgroundImage: 'url("./images/wallet-bg.gif")',
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat'
-            }}
+          <video
+            className="fixed inset-0 z-0 h-full w-full pointer-events-none object-cover opacity-80 transition-opacity duration-700"
+            src={VAULT_DEFAULT_BACKGROUND_VIDEO_URL}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            aria-hidden="true"
           />
           <div className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-b from-[#070b14]/40 via-black/10 to-[#070b14]/50" />
         </>
@@ -1619,9 +1621,8 @@ export default function CivicVaultPage() {
         </nav>
       </header>
 
-      {/* Guest Mode Notice */}
-      {isGuestMode && (
-        <div className="container mx-auto max-w-6xl px-3 pt-3">
+      <div className="container mx-auto max-w-6xl px-3 pt-3">
+        {isGuestMode ? (
           <div className="p-3 bg-stainless-steel border border-cyan-500/40 rounded-xl flex flex-wrap items-center justify-between gap-2 shadow-lg">
             <div>
               <p className="text-xs font-black uppercase text-white tracking-wider">Preview Session</p>
@@ -1634,8 +1635,14 @@ export default function CivicVaultPage() {
               Mint Real CivicID
             </button>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className={`vault-storefront-sign vault-storefront-sign--${storefrontStyle} rounded-xl px-4 py-3`}>
+            <div className="vault-sign-content relative z-10 flex items-center justify-center">
+              <span className="vault-storefront-sign-copy">{storefrontBanner}</span>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Purchase Notification Banner */}
       {purchaseSuccess && (
@@ -1665,14 +1672,7 @@ export default function CivicVaultPage() {
               </div>
 
               {/* 3D Character Canvas */}
-              <div className="relative w-full h-80 bg-gradient-to-b from-[#161d28] via-[#0d121a] to-black">
-                <div className={`vault-storefront-sign vault-storefront-sign--${storefrontStyle} absolute left-1/2 top-2 z-20 w-[88%] max-w-[470px] -translate-x-1/2 px-3 py-2`}>
-                  <div className="vault-sign-content relative z-10 flex items-center gap-3">
-                    <div className="w-full overflow-hidden">
-                      <span className="vault-storefront-sign-copy">{storefrontBanner}</span>
-                    </div>
-                  </div>
-                </div>
+              <div className="relative w-full h-[860px] bg-gradient-to-b from-[#161d28] via-[#0d121a] to-black">
                 <CharacterViewer
                   config={
                     user.character || {
@@ -1689,6 +1689,8 @@ export default function CivicVaultPage() {
                   }
                   className="w-full h-full"
                   animate={true}
+                  scale={1.9}
+                  withLocalBackdrop
                 />
 
                 <div className="absolute bottom-2 right-2 bg-black/80 border border-purple-500/40 backdrop-blur-md px-2 py-0.5 rounded text-[9px] font-mono text-purple-300">

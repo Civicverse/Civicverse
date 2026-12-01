@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/gameStore';
 import { GodotFoyer, CivicMediaPlayer } from '../components';
 import { CIVICVERSE_LOGO } from '../assets/logo';
-import { ChevronDown, HelpCircle, Maximize2, Minimize2, X } from 'lucide-react';
+import { ChevronDown, HelpCircle, Images, Maximize2, Minimize2, X } from 'lucide-react';
 import { useMultiplayerStore } from '../services/multiplayer';
+
+const GalleryPanel = React.lazy(() => import('./GalleryPage'));
 
 export default function FoyerPage() {
   const nav = useNavigate();
@@ -18,6 +20,7 @@ export default function FoyerPage() {
   };
   const [isControlsOpen, setIsControlsOpen] = useState(false);
   const [isGameFullscreen, setIsGameFullscreen] = useState(false);
+  const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const gameViewportRef = useRef<HTMLDivElement>(null);
   const peerCount = useMultiplayerStore(state => state.peerCount);
 
@@ -31,6 +34,12 @@ export default function FoyerPage() {
     const toggleControls = () => setIsControlsOpen(open => !open);
     window.addEventListener('civicverse:toggle-controls', toggleControls);
     return () => window.removeEventListener('civicverse:toggle-controls', toggleControls);
+  }, []);
+
+  useEffect(() => {
+    const openGallery = () => setIsGalleryOpen(true);
+    window.addEventListener('civicverse:open-gallery-channel', openGallery);
+    return () => window.removeEventListener('civicverse:open-gallery-channel', openGallery);
   }, []);
 
   const toggleGameFullscreen = async () => {
@@ -77,6 +86,15 @@ export default function FoyerPage() {
             <span className="text-cyan-400 font-black text-xs">{1 + peerCount}</span>
             <span className="text-gray-400 text-[10px] font-mono">/ 20</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setIsGalleryOpen(true)}
+            className="flex items-center gap-1.5 rounded-full border border-fuchsia-300/30 bg-[#141b27]/85 px-3 py-1.5 text-xs font-bold text-fuchsia-100 transition hover:border-fuchsia-200/70 hover:bg-fuchsia-300/10"
+            title="Open the Civic Gallery channel"
+          >
+            <Images className="h-3.5 w-3.5" />
+            Gallery
+          </button>
         </div>
 
         <div className="flex items-center gap-3">
@@ -231,6 +249,11 @@ export default function FoyerPage() {
         </button>
       </div>
 
+      {isGalleryOpen && (
+        <React.Suspense fallback={<div role="status" className="fixed inset-0 z-[70] flex items-center justify-center bg-[#070b14] text-sm text-cyan-100">Opening the Civic Gallery…</div>}>
+          <GalleryPanel onClose={() => setIsGalleryOpen(false)} />
+        </React.Suspense>
+      )}
     </div>
   );
 }

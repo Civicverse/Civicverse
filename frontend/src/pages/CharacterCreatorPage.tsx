@@ -3,27 +3,122 @@ import { useGameStore, CharacterConfig } from '../store/gameStore';
 import { useNavigate } from 'react-router-dom';
 import { NeonText, AnimatedButton } from '../components';
 import { CharacterViewer } from '../components/3d/CharacterViewer';
-import { ArrowLeft, Save, RotateCw, RefreshCw, Shirt, Footprints, Smile } from 'lucide-react';
+import { ArrowLeft, Save, RefreshCw, Shirt, Footprints } from 'lucide-react';
+import { getCharacterSpecies, type CharacterSpecies } from '../lib/characterSpecies';
+import { removeLocalAvatarBackdrop, saveLocalAvatarBackdrop } from '../lib/localAvatarBackdrop';
+
+const DEFAULT_PIERCINGS: NonNullable<CharacterConfig['piercings']> = {
+  septum: false,
+  snakebites: false,
+  monroe: false,
+  ears: false
+};
+
+const DEFAULT_CHARACTER_CONFIG: CharacterConfig = {
+  skinColor: '#e0ac69',
+  hairColor: '#4a3b2a',
+  shirtColor: '#344454',
+  pantsColor: '#4a5050',
+  shoesColor: '#1c2026',
+  hairStyle: 'short',
+  accessory: 'none',
+  piercings: DEFAULT_PIERCINGS,
+  bodyType: 'athletic',
+  presentation: 'masculine',
+  species: 'male',
+  outfit: 'armor'
+};
+
+const SPECIES_OPTIONS: { id: CharacterSpecies; label: string }[] = [
+  { id: 'male', label: 'Male' },
+  { id: 'female', label: 'Female' },
+  { id: 'robot', label: 'Robot' },
+  { id: 'alien', label: 'Alien' },
+  { id: 'skeleton', label: 'Skeleton' }
+];
+
+const PIERCING_OPTIONS = [
+  { id: 'septum', label: 'Septum' },
+  { id: 'snakebites', label: 'Snakebites' },
+  { id: 'monroe', label: 'Monroe' },
+  { id: 'ears', label: 'Ears' }
+] as const;
+
+const WARDROBE_TABS = ['body', 'outfit', 'style'] as const;
 
 export function CharacterCreatorPage() {
   const navigate = useNavigate();
   const { user, updateCharacter } = useGameStore();
   const [saving, setSaving] = useState(false);
+  const [backdropBusy, setBackdropBusy] = useState(false);
+  const [backdropMessage, setBackdropMessage] = useState('');
 
-  // Local state for immediate feedback before saving
-  const [config, setConfig] = useState<CharacterConfig>(user?.character || {
-    skinColor: '#e0ac69',
-    hairColor: '#4a3b2a',
-    shirtColor: '#344454',
-    pantsColor: '#4a5050',
-    shoesColor: '#1c2026',
-    hairStyle: 'short',
-    accessory: 'none',
-    bodyType: 'athletic',
-    outfit: 'armor'
+  const [config, setConfig] = useState<CharacterConfig>(() => {
+    const saved = user?.character;
+    const species = getCharacterSpecies(saved);
+    return {
+      ...DEFAULT_CHARACTER_CONFIG,
+      ...saved,
+      piercings: {
+        septum: saved?.piercings?.septum ?? false,
+        snakebites: saved?.piercings?.snakebites ?? false,
+        monroe: saved?.piercings?.monroe ?? false,
+        ears: saved?.piercings?.ears ?? false
+      },
+      species,
+      presentation: species === 'female' ? 'feminine' : 'masculine',
+      outfit: saved?.outfit === 'robot' ? 'cyberpunk' : saved?.outfit || 'armor'
+    };
   });
+  const selectedSpecies = getCharacterSpecies(config);
 
-  const [activeTab, setActiveTab] = useState<'body' | 'outfit' | 'style'>('body');
+  const [activeTab, setActiveTab] = useState<typeof WARDROBE_TABS[number]>('body');
+  const updateConfig = (changes: Partial<CharacterConfig>) => {
+    setConfig(current => ({ ...current, ...changes }));
+  };
+  const togglePiercing = (piercing: typeof PIERCING_OPTIONS[number]['id']) => {
+    setConfig(current => {
+      const currentPiercings = current.piercings ?? DEFAULT_PIERCINGS;
+      const nextPiercings = {
+        septum: currentPiercings.septum,
+        snakebites: currentPiercings.snakebites,
+        monroe: currentPiercings.monroe,
+        ears: currentPiercings.ears
+      };
+      nextPiercings[piercing] = !currentPiercings[piercing];
+      return { ...current, piercings: nextPiercings };
+    });
+  };
+
+  const handleBackdropFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+
+    setBackdropBusy(true);
+    setBackdropMessage('');
+    try {
+      await saveLocalAvatarBackdrop(file);
+      setBackdropMessage('Background saved in this browser for Wardrobe and Vault.');
+    } catch (error) {
+      setBackdropMessage(error instanceof Error ? error.message : 'Could not save the local background.');
+    } finally {
+      setBackdropBusy(false);
+    }
+  };
+
+  const handleRemoveBackdrop = async () => {
+    setBackdropBusy(true);
+    setBackdropMessage('');
+    try {
+      await removeLocalAvatarBackdrop();
+      setBackdropMessage('Local background removed.');
+    } catch (error) {
+      setBackdropMessage(error instanceof Error ? error.message : 'Could not remove the local background.');
+    } finally {
+      setBackdropBusy(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -45,16 +140,15 @@ export function CharacterCreatorPage() {
       <div className="relative w-full md:w-3/5 h-[50vh] md:h-screen bg-gradient-to-br from-dark-900 via-dark-800 to-black overflow-hidden">
         
         {/* The new High-Fidelity Character Renderer */}
-        <CharacterViewer config={config} className="w-full h-full" animate={true} />
+        <CharacterViewer config={config} className="w-full h-full" animate={true} scale={1.9} withLocalBackdrop />
         
         {/* View Controls */}
         <div className="absolute bottom-4 left-4 flex gap-2 z-10">
             <button 
-                onClick={() => setConfig({
-                    ...config,
-                    skinColor: '#' + Math.floor(Math.random()*16777215).toString(16),
-                    shirtColor: '#' + Math.floor(Math.random()*16777215).toString(16)
-                })}
+                onClick={() => updateConfig({
+                        skinColor: `#${Math.floor(Math.random() * 16777216).toString(16).padStart(6, '0')}`,
+                        shirtColor: `#${Math.floor(Math.random() * 16777216).toString(16).padStart(6, '0')}`
+                    })}
                 className="p-2 rounded-full border border-gray-600 bg-black/50 backdrop-blur-sm hover:border-neon-pink transition-all"
             >
                 <RefreshCw className="w-6 h-6 text-neon-pink" />
@@ -75,12 +169,41 @@ export function CharacterCreatorPage() {
             <p className="text-gray-400 text-sm">Design your sovereign digital identity.</p>
         </div>
 
+        <section className="mb-6 rounded-lg border border-neon-cyan/20 bg-dark-800/70 p-4">
+            <h2 className="text-sm font-bold text-white">Avatar Background</h2>
+            <p className="mt-1 text-xs text-gray-400">
+                Choose an MP4 or WebM. It stays in this browser's local storage, not uploaded or bundled. Life Lab's embedded browser has separate storage, so select the video there too.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+                <label className={`cursor-pointer rounded-lg border border-neon-cyan/50 px-3 py-2 text-xs font-bold text-neon-cyan hover:bg-neon-cyan/10 ${backdropBusy ? 'pointer-events-none opacity-50' : ''}`}>
+                    Choose video
+                    <input
+                        type="file"
+                        accept="video/mp4,video/webm"
+                        onChange={handleBackdropFile}
+                        disabled={backdropBusy}
+                        className="sr-only"
+                        aria-label="Choose local avatar background video"
+                    />
+                </label>
+                <button
+                    type="button"
+                    onClick={() => void handleRemoveBackdrop()}
+                    disabled={backdropBusy}
+                    className="rounded-lg border border-gray-700 px-3 py-2 text-xs text-gray-300 hover:bg-white/5 disabled:opacity-50"
+                >
+                    Remove background
+                </button>
+            </div>
+            {backdropMessage && <p role="status" className="mt-2 text-xs text-gray-300">{backdropMessage}</p>}
+        </section>
+
         {/* Tabs */}
         <div className="flex gap-2 mb-6 border-b border-gray-800 pb-2">
-            {['body', 'outfit', 'style'].map((tab) => (
+            {WARDROBE_TABS.map((tab) => (
                 <button
                     key={tab}
-                    onClick={() => setActiveTab(tab as any)}
+                    onClick={() => setActiveTab(tab)}
                     className={`px-4 py-2 rounded-lg text-sm font-bold capitalize transition-all ${
                         activeTab === tab 
                         ? 'bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/50' 
@@ -96,12 +219,52 @@ export function CharacterCreatorPage() {
             {activeTab === 'body' && (
                 <div className="space-y-6 animate-slide-up">
                     <div>
-                        <label className="block text-gray-400 text-sm mb-3">Skin Tone</label>
+                        <label className="block text-gray-400 text-sm mb-3">Character Type</label>
+                        <div className="grid grid-cols-2 gap-3">
+                            {SPECIES_OPTIONS.map((option) => (
+                                <button
+                                    key={option.id}
+                                    type="button"
+                                    aria-pressed={selectedSpecies === option.id}
+                                    onClick={() => setConfig(current => ({
+                                        ...current,
+                                        species: option.id,
+                                        presentation: option.id === 'female' ? 'feminine' : 'masculine',
+                                        skinColor: option.id === 'alien'
+                                            ? '#78b86b'
+                                            : option.id === 'skeleton'
+                                                ? '#e7dcc5'
+                                                : option.id === 'robot'
+                                                    ? '#64d6ee'
+                                                    : option.id === 'female'
+                                                        ? '#f1c7a6'
+                                                        : '#e0ac69',
+                                        outfit: option.id === 'robot'
+                                            ? current.outfit === 'robot' ? 'cyberpunk' : current.outfit
+                                            : current.outfit === 'robot' ? 'armor' : current.outfit
+                                    }))}
+                                    className={`rounded-lg border p-3 text-left transition-all ${
+                                        selectedSpecies === option.id
+                                            ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan'
+                                            : 'border-gray-700 bg-dark-800 text-gray-300 hover:border-neon-cyan/50'
+                                    }`}
+                                >
+                                    <span className="block text-sm font-bold">{option.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-gray-400 text-sm mb-3">
+                            {selectedSpecies === 'skeleton' ? 'Bone Tone' : selectedSpecies === 'robot' ? 'Body Color' : 'Skin Tone'}
+                        </label>
                         <div className="flex gap-3 flex-wrap">
                             {['#f8d9c6', '#e0ac69', '#8d5524', '#523422', '#281e18', '#7b9c73', '#6a7b9c'].map(color => (
                                 <button
                                     key={color}
-                                    onClick={() => setConfig({...config, skinColor: color})}
+                                    type="button"
+                                    aria-pressed={config.skinColor === color}
+                                    onClick={() => updateConfig({ skinColor: color })}
                                     className={`w-10 h-10 rounded-full border-2 transition-transform hover:scale-110 ${config.skinColor === color ? 'border-neon-cyan ring-2 ring-neon-cyan/30' : 'border-transparent'}`}
                                     style={{ backgroundColor: color }}
                                 />
@@ -112,10 +275,12 @@ export function CharacterCreatorPage() {
                     <div>
                         <label className="block text-gray-400 text-sm mb-3">Body Type</label>
                         <div className="grid grid-cols-3 gap-3">
-                            {['slim', 'athletic', 'heavy'].map((type) => (
+                            {(['slim', 'athletic', 'heavy'] as const).map((type) => (
                                 <button
                                     key={type}
-                                    onClick={() => setConfig({...config, bodyType: type as any})}
+                                    type="button"
+                                    aria-pressed={config.bodyType === type}
+                                    onClick={() => updateConfig({ bodyType: type })}
                                     className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${
                                         config.bodyType === type 
                                         ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan' 
@@ -123,17 +288,6 @@ export function CharacterCreatorPage() {
                                     }`}
                                 >
                                     {type}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                    <div>
-                        <label className="block text-gray-400 text-sm mb-3">Presentation</label>
-                        <div className="grid grid-cols-2 gap-3">
-                            {(['masculine', 'feminine'] as const).map((presentation) => (
-                                <button key={presentation} type="button" onClick={() => setConfig({...config, presentation})}
-                                    className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${config.presentation === presentation ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan' : 'border-gray-700 bg-dark-800 text-gray-400'}`}>
-                                    {presentation === 'feminine' ? 'Female avatar' : 'Male avatar'}
                                 </button>
                             ))}
                         </div>
@@ -149,7 +303,9 @@ export function CharacterCreatorPage() {
                             {(['short', 'long', 'mohawk', 'bald', 'ponytail', 'curly', 'braids'] as const).map((style) => (
                                 <button
                                     key={style}
-                                    onClick={() => setConfig({...config, hairStyle: style as any})}
+                                    type="button"
+                                    aria-pressed={config.hairStyle === style}
+                                    onClick={() => updateConfig({ hairStyle: style })}
                                     className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${
                                         config.hairStyle === style 
                                         ? 'border-neon-purple bg-neon-purple/10 text-neon-purple' 
@@ -166,17 +322,19 @@ export function CharacterCreatorPage() {
                         <input 
                             type="color" 
                             value={config.hairColor}
-                            onChange={(e) => setConfig({...config, hairColor: e.target.value})}
+                            onChange={(e) => updateConfig({ hairColor: e.target.value })}
                             className="w-full h-10 rounded-lg cursor-pointer bg-dark-800 border border-gray-700"
                         />
                     </div>
                     <div>
                         <label className="block text-gray-400 text-sm mb-3">Accessories</label>
                         <div className="grid grid-cols-2 gap-3">
-                            {['none', 'glasses', 'headband'].map((acc) => (
+                            {(['none', 'glasses', 'headband', 'mask'] as const).map((acc) => (
                                 <button
                                     key={acc}
-                                    onClick={() => setConfig({...config, accessory: acc as any})}
+                                    type="button"
+                                    aria-pressed={config.accessory === acc}
+                                    onClick={() => updateConfig({ accessory: acc })}
                                     className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${
                                         config.accessory === acc 
                                         ? 'border-neon-pink bg-neon-pink/10 text-neon-pink' 
@@ -184,6 +342,26 @@ export function CharacterCreatorPage() {
                                     }`}
                                 >
                                     {acc}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-gray-400 text-sm mb-3">Facial &amp; Ear Piercings (select all that apply)</label>
+                        <div className="grid grid-cols-2 gap-3">
+                            {PIERCING_OPTIONS.map(({ id, label }) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    aria-pressed={Boolean(config.piercings?.[id])}
+                                    onClick={() => togglePiercing(id)}
+                                    className={`p-3 rounded-lg border text-sm font-medium transition-all ${
+                                        config.piercings?.[id]
+                                            ? 'border-neon-pink bg-neon-pink/10 text-neon-pink'
+                                            : 'border-gray-700 bg-dark-800 text-gray-400'
+                                    }`}
+                                >
+                                    {label}
                                 </button>
                             ))}
                         </div>
@@ -196,10 +374,14 @@ export function CharacterCreatorPage() {
                     <div>
                         <label className="block text-gray-400 text-sm mb-3">Wardrobe Style</label>
                         <div className="grid grid-cols-2 gap-3">
-                            {(['casual', 'streetwear', 'formal', 'armor', 'cyberpunk', 'explorer', 'ceremonial', 'robot'] as const).map((outfit) => (
-                                <button key={outfit} type="button" onClick={() => setConfig({...config, outfit})}
+                            {(['casual', 'streetwear', 'formal', 'armor', 'cyberpunk', 'explorer', 'ceremonial'] as const).map((outfit) => (
+                                <button
+                                    key={outfit}
+                                    type="button"
+                                    aria-pressed={config.outfit === outfit}
+                                    onClick={() => updateConfig({ outfit })}
                                     className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${config.outfit === outfit ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan' : 'border-gray-700 bg-dark-800 text-gray-400'}`}>
-                                    {outfit === 'robot' ? 'Combat robot' : outfit}
+                                    {outfit}
                                 </button>
                             ))}
                         </div>
@@ -211,7 +393,7 @@ export function CharacterCreatorPage() {
                         <input 
                             type="color" 
                             value={config.shirtColor}
-                            onChange={(e) => setConfig({...config, shirtColor: e.target.value})}
+                            onChange={(e) => updateConfig({ shirtColor: e.target.value })}
                             className="w-full h-10 rounded-lg cursor-pointer bg-dark-800 border border-gray-700"
                         />
                     </div>
@@ -222,7 +404,7 @@ export function CharacterCreatorPage() {
                         <input 
                             type="color" 
                             value={config.pantsColor}
-                            onChange={(e) => setConfig({...config, pantsColor: e.target.value})}
+                            onChange={(e) => updateConfig({ pantsColor: e.target.value })}
                             className="w-full h-10 rounded-lg cursor-pointer bg-dark-800 border border-gray-700"
                         />
                     </div>
@@ -231,7 +413,7 @@ export function CharacterCreatorPage() {
                         <input 
                             type="color" 
                             value={config.shoesColor}
-                            onChange={(e) => setConfig({...config, shoesColor: e.target.value})}
+                            onChange={(e) => updateConfig({ shoesColor: e.target.value })}
                             className="w-full h-10 rounded-lg cursor-pointer bg-dark-800 border border-gray-700"
                         />
                     </div>
