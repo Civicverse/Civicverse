@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Play, RefreshCw, UserRound } from 'lucide-react';
-import { getUserBroadcastVideos } from '../services/mediaService';
+import { getRestoredUserBroadcastVideos } from '../services/mediaService';
 
 interface Clip {
   id: string;
@@ -53,7 +53,7 @@ export const CivicWatchClips: React.FC = () => {
           }));
 
         // Load local citizen videos broadcasted from the Vault
-        const userBroadcasts = getUserBroadcastVideos()
+        const userBroadcasts = (await getRestoredUserBroadcastVideos())
           .filter(v => v.shareToCivicWatch && v.url)
           .map(v => ({
             id: `user-broadcast-${v.id}`,

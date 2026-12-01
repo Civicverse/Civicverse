@@ -1,11 +1,16 @@
 # backend/Dockerfile.prod
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --only=production
-COPY . .
+COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./backend/
+COPY frontend/package.json ./frontend/package.json
+COPY packages/ ./packages/
+COPY scripts/setup-desktop.js scripts/postinstall.cjs scripts/patch-bittorrent-ip.cjs ./scripts/
+ENV CI=true
+RUN npm ci --omit=dev --workspace=backend
+COPY backend/ ./backend/
 
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 # Create non-root user and data directory
 RUN echo "http://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories && \
@@ -18,7 +23,6 @@ USER civic
 COPY --from=builder --chown=civic:civic /app .
 
 ENV NODE_ENV=production
-EXPOSE 3003 8080
+EXPOSE 3003 8080 6881/tcp 6881/udp
 
-# Start via a process manager or direct node
-CMD ["node", "index.js"]
+CMD ["node", "start.js"]

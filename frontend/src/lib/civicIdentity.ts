@@ -9,6 +9,7 @@ import * as ed25519 from '@noble/ed25519';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { hashPassword, verifyPassword, encryptWithPassword, decryptWithPassword } from './passwordUtils';
+import { getP256IdentityKeyPairs } from './civicVaultStore';
 import * as bip39 from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 
@@ -111,6 +112,8 @@ export class CivicIdentity {
     await secureStorage.setItem('civicverse:identity', `ENCRYPTED:${encrypted}`);
     
     await secureStorage.setItem('civicverse:did', did);
+    await secureStorage.removeItem('civicverse:p256-identity:v1');
+    await getP256IdentityKeyPairs(password);
 
     return { identity, mnemonic };
   }
@@ -160,6 +163,8 @@ export class CivicIdentity {
         console.debug('[CivicIdentity] Restoring legacy base64 identity...');
         data = JSON.parse(atob(encrypted)) as StorageData;
       }
+
+      if (password) await getP256IdentityKeyPairs(password);
 
       return new CivicIdentity(
         data.did, 
@@ -217,6 +222,7 @@ export class CivicIdentity {
   static async deleteIdentity(): Promise<void> {
     await secureStorage.removeItem('civicverse:identity');
     await secureStorage.removeItem('civicverse:did');
+    await secureStorage.removeItem('civicverse:p256-identity:v1');
   }
 
   /**

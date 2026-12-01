@@ -31,6 +31,11 @@ function makeIdentity() {
   return { privateKey, publicKeyHex, civicId }
 }
 
+function makeP256PublicKey() {
+  const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  return publicKey.export({ format: 'jwk' })
+}
+
 function sign(identity, value) {
   const payload = { ...value, actorId: identity.civicId, timestamp: Date.now(), nonce: crypto.randomUUID() }
   return {
@@ -146,4 +151,81 @@ test('signed profiles, feed, media, reactions, groups, and replay checks work en
   badSignature.signature = '00'.repeat(64)
   const forbiddenResponse = await request(`/profiles/${encodeURIComponent(alice.civicId)}`, 'PUT', badSignature)
   assert.equal(forbiddenResponse.status, 403)
+})
+
+test('friends can publish signed P-256 keys and exchange encrypted mailbox messages', async () => {
+  const alice = makeIdentity()
+  const bob = makeIdentity()
+  const aliceKey = makeP256PublicKey()
+  const bobKey = makeP256PublicKey()
+
+  const friendRequest = await request('/relationships', 'POST', sign(alice, {
+    relationshipType: 'friend', operation: 'request', targetId: bob.civicId
+  }))
+  assert.equal(friendRequest.status, 200)
+  const acceptRequest = await request('/relationships', 'POST', sign(bob, {
+    relationshipType: 'friend', operation: 'accept', targetId: alice.civicId
+  }))
+  assert.equal(acceptRequest.status, 200)
+
+  const aliceKeyResponse = await request('/messages/key', 'POST', sign(alice, {
+    type: 'direct_message_key', peerId: bob.civicId, publicKey: aliceKey
+  }))
+  assert.equal(aliceKeyResponse.status, 200)
+  const bobKeyResponse = await request('/messages/key', 'POST', sign(bob, {
+    type: 'direct_message_key', peerId: alice.civicId, publicKey: bobKey
+  }))
+  assert.equal(bobKeyResponse.status, 200)
+
+  const verifiedKeyResponse = await request('/messages/key/poll', 'POST', sign(bob, {
+    type: 'direct_message_key_poll', peerId: alice.civicId
+  }))
+  const verifiedKey = await verifiedKeyResponse.json()
+  assert.equal(verifiedKeyResponse.status, 200)
+  assert.deepEqual(verifiedKey.publicKey, aliceKey)
+  assert.equal(verifiedKey.identityPublicKey, alice.publicKeyHex)
+  assert.equal(verifiedKey.signedPayload.actorId, alice.civicId)
+
+  const messageId = crypto.randomUUID()
+  const ciphertext = Buffer.alloc(32, 7).toString('base64url')
+  const iv = crypto.randomBytes(12).toString('base64url')
+  const sendResponse = await request('/messages/send', 'POST', sign(alice, {
+    type: 'direct_message',
+    recipientId: bob.civicId,
+    messageId,
+    envelope: { ciphertext, iv, senderPublicKey: aliceKey }
+  }))
+  assert.equal(sendResponse.status, 202)
+  const queued = await sendResponse.json()
+  assert.equal(queued.messageId, messageId)
+  assert.ok(queued.expiresAt > Date.now())
+
+  const pollResponse = await request('/messages/poll', 'POST', sign(bob, {
+    type: 'direct_message_poll', senderId: alice.civicId
+  }))
+  const polled = await pollResponse.json()
+  assert.equal(pollResponse.status, 200)
+  assert.equal(polled.messages.length, 1)
+  assert.equal(polled.messages[0].id, messageId)
+  assert.equal(polled.messages[0].envelope.ciphertext, ciphertext)
+
+  const secondPoll = await request('/messages/poll', 'POST', sign(bob, {
+    type: 'direct_message_poll', senderId: alice.civicId
+  }))
+  assert.equal((await secondPoll.json()).messages[0].id, messageId)
+
+  const ackResponse = await request('/messages/ack', 'POST', sign(bob, {
+    type: 'direct_message_ack', senderId: alice.civicId, messageIds: [messageId]
+  }))
+  assert.deepEqual(await ackResponse.json(), { acknowledged: 1 })
+  const thirdPoll = await request('/messages/poll', 'POST', sign(bob, {
+    type: 'direct_message_poll', senderId: alice.civicId
+  }))
+  assert.deepEqual((await thirdPoll.json()).messages, [])
+
+  const stranger = makeIdentity()
+  const strangerKeyResponse = await request('/messages/key', 'POST', sign(stranger, {
+    type: 'direct_message_key', peerId: bob.civicId, publicKey: makeP256PublicKey()
+  }))
+  assert.equal(strangerKeyResponse.status, 403)
 })

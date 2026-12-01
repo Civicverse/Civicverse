@@ -1,8 +1,8 @@
 import { create } from 'zustand';
-import CivicIdentity from '../lib/civicIdentity';
-import CivicWallet from '../lib/civicWallet';
 import { secureStorage } from '../lib/secureStorage';
-import { blockchainService } from '../services/blockchain';
+
+const loadCivicIdentity = async () => (await import('../lib/civicIdentity')).default;
+const loadCivicWallet = async () => (await import('../lib/civicWallet')).default;
 
 export interface CharacterConfig {
   skinColor: string;
@@ -14,7 +14,7 @@ export interface CharacterConfig {
   accessory: 'none' | 'glasses' | 'headband' | 'mask';
   bodyType: 'slim' | 'athletic' | 'heavy';
   presentation?: 'masculine' | 'feminine';
-  outfit?: 'streetwear' | 'armor' | 'formal' | 'casual' | 'cyberpunk' | 'explorer' | 'ceremonial';
+  outfit?: 'streetwear' | 'armor' | 'formal' | 'casual' | 'cyberpunk' | 'explorer' | 'ceremonial' | 'robot';
 }
 
 export interface CivicUser {
@@ -247,6 +247,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!addresses) return;
 
     try {
+      const { blockchainService } = await import('../services/blockchain');
       const balances = await blockchainService.syncAllBalances(addresses);
       
       set((state) => ({
@@ -272,6 +273,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // Rehydrate saved flags from secure storage / localStorage
       const savedTosRaw = localStorage.getItem('civicverse_tos_accepted');
       const savedTosAccepted = savedTosRaw === 'true';
+      const CivicIdentity = await loadCivicIdentity();
       const hasIdentity = await CivicIdentity.exists();
 
       let isAuth = false;
@@ -284,6 +286,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const sessionPass = sessionStorage.getItem('civicverse_session_pass') || localStorage.getItem('civicverse_saved_session');
       if (hasIdentity && sessionPass) {
         try {
+          const CivicWallet = await loadCivicWallet();
           const identity = await CivicIdentity.restore(sessionPass);
           if (identity) {
             const civicWallet = await CivicWallet.restore(identity.did, sessionPass);
@@ -300,12 +303,13 @@ export const useGameStore = create<GameState>((set, get) => ({
                 character: identity.characterConfig || {
                   skinColor: '#e0ac69',
                   hairColor: '#4a3b2a',
-                  shirtColor: '#00d9ff',
-                  pantsColor: '#1a1a2e',
-                  shoesColor: '#333333',
+                  shirtColor: '#344454',
+                  pantsColor: '#4a5050',
+                  shoesColor: '#1c2026',
                   hairStyle: 'short',
                   accessory: 'none',
-                  bodyType: 'athletic'
+                  bodyType: 'athletic',
+                  outfit: 'armor'
                 }
               };
               currentWallet = {
@@ -374,6 +378,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         throw new Error('Password required to log in.');
       }
 
+      const CivicIdentity = await loadCivicIdentity();
       // Check if identity exists on this device
       if (!(await CivicIdentity.exists())) {
         throw new Error('No identity found on this device. Please sign up first.');
@@ -406,18 +411,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         character: identity.characterConfig || {
           skinColor: '#e0ac69',
           hairColor: '#4a3b2a',
-          shirtColor: '#00d9ff',
-          pantsColor: '#1a1a2e',
-          shoesColor: '#333333',
+          shirtColor: '#344454',
+          pantsColor: '#4a5050',
+          shoesColor: '#1c2026',
           hairStyle: 'short',
           accessory: 'none',
-          bodyType: 'athletic'
+          bodyType: 'athletic',
+          outfit: 'armor'
         }
       };
 
       // Restore HD wallet with password
       let civicWallet;
       try {
+        const CivicWallet = await loadCivicWallet();
         civicWallet = await CivicWallet.restore(realCivicId, password);
       } catch (e: any) {
         console.error('[auth] Wallet restoration failed:', e);
@@ -490,6 +497,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       // Create real Civic Identity with Ed25519 keypair and password encryption
       console.debug('[signup] creating Civic Identity...');
+      const CivicIdentity = await loadCivicIdentity();
+      const CivicWallet = await loadCivicWallet();
       const { identity, mnemonic: newMnemonic } = await CivicIdentity.create(username, password);
       const realCivicId = identity.did;
       console.debug('[signup] Civic Identity created:', realCivicId);
@@ -512,12 +521,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         character: identity.characterConfig || {
           skinColor: '#e0ac69',
           hairColor: '#4a3b2a',
-          shirtColor: '#00d9ff',
-          pantsColor: '#1a1a2e',
-          shoesColor: '#333333',
+          shirtColor: '#344454',
+          pantsColor: '#4a5050',
+          shoesColor: '#1c2026',
           hairStyle: 'short',
           accessory: 'none',
-          bodyType: 'athletic'
+          bodyType: 'athletic',
+          outfit: 'armor'
         }
       };
 
@@ -589,6 +599,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     await secureStorage.removeItem('civicverse:publicKey');
     await secureStorage.removeItem('civicverse:multichain');
     localStorage.removeItem('civicverse_user');
+    const CivicIdentity = await loadCivicIdentity();
     const hasIdentity = await CivicIdentity.exists();
     set({
       isAuthenticated: false,
@@ -627,6 +638,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const pass = (window as any)._cv_session_pass || sessionStorage.getItem('civicverse_session_pass') || localStorage.getItem('civicverse_saved_session');
     if (pass) {
       try {
+        const CivicIdentity = await loadCivicIdentity();
         await CivicIdentity.updateIdentity(pass, { characterConfig: config });
         console.debug('[character] successfully persisted character config to encrypted identity');
       } catch (err) {

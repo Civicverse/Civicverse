@@ -17,6 +17,7 @@ if docker info > /dev/null 2>&1; then
     echo "To view logs: docker compose logs -f"
 else
     echo "Docker is not running or not installed. Launching via Node.js..."
-    npm install
+    node scripts/check-node.cjs || exit $?
+    CI=true npm ci
     npm start
 fi

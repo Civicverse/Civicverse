@@ -53,6 +53,7 @@ import {
 import { CIVICVERSE_LOGO } from '../assets/logo';
 import { CivicNewsFeed } from './CivicNewsFeed';
 import { CivicWatchClips } from './CivicWatchClips';
+import { isPhoneOrTabletWithTouch } from '../lib/gameControls';
 
 type FoyerTabMode = 'music' | 'minimap' | 'citizens' | 'feeds' | 'civicwatch' | 'godseye' | 'proximity' | 'emojis' | 'settings';
 
@@ -226,7 +227,13 @@ export const CivicMediaPlayer: React.FC = () => {
   const [playbackState, setPlaybackState] = useState<'idle' | 'buffering' | 'playing' | 'error'>('idle');
   const [volume, setVolume] = useState<number>(0.85);
   const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [isMinimized, setIsMinimized] = useState<boolean>(false);
+  const [isMinimized, setIsMinimized] = useState<boolean>(() =>
+    isPhoneOrTabletWithTouch() ||
+    (typeof window !== 'undefined' && (
+      window.matchMedia('(max-width: 767px)').matches ||
+      window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches
+    ))
+  );
   const [godseyeExpanded, setGodseyeExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<FoyerTabMode>('music');
   const [isRepeat, setIsRepeat] = useState<boolean>(true);
@@ -321,6 +328,7 @@ export const CivicMediaPlayer: React.FC = () => {
   });
 
   const howlRef = useRef<Howl | null>(null);
+  const playbackRequestRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const godsEyeFrameRef = useRef<HTMLDivElement | null>(null);
 
@@ -372,9 +380,10 @@ export const CivicMediaPlayer: React.FC = () => {
   }, []);
 
   // Audio Playback
-  const playStation = (station: MediaStation) => {
+  const playStation = async (station: MediaStation) => {
     if (!station || !station.url) return;
 
+    const requestId = ++playbackRequestRef.current;
     if (howlRef.current) {
       try {
         howlRef.current.stop();
@@ -396,29 +405,43 @@ export const CivicMediaPlayer: React.FC = () => {
     });
 
     try {
+      let streamUrl = station.url;
+      if (station.id === 'foyer-fm') {
+        const trackMetadata = await fetchLiveTrackMetadata(station);
+        if (requestId !== playbackRequestRef.current) return;
+        setMetadata(trackMetadata);
+        if (trackMetadata.songUrl) streamUrl = trackMetadata.songUrl;
+      }
+
+      if (requestId !== playbackRequestRef.current) return;
       const sound = new Howl({
-        src: [station.url],
+        src: [streamUrl],
         html5: true,
         format: station.codec ? [station.codec.toLowerCase(), 'mp3', 'aac', 'ogg'] : ['mp3', 'aac', 'ogg'],
         volume: isMuted ? 0 : volume,
         autoplay: true,
         onload: () => {
+          if (requestId !== playbackRequestRef.current) return;
           setPlaybackState('playing');
           setIsPlaying(true);
         },
         onplay: () => {
+          if (requestId !== playbackRequestRef.current) return;
           setPlaybackState('playing');
           setIsPlaying(true);
         },
         onpause: () => {
+          if (requestId !== playbackRequestRef.current) return;
           setIsPlaying(false);
           setPlaybackState('idle');
         },
         onstop: () => {
+          if (requestId !== playbackRequestRef.current) return;
           setIsPlaying(false);
           setPlaybackState('idle');
         },
         onend: () => {
+          if (requestId !== playbackRequestRef.current) return;
           if (isRepeat) playStation(station);
           else if (isRandom) stepPreset(1);
           else {
@@ -427,21 +450,26 @@ export const CivicMediaPlayer: React.FC = () => {
           }
         },
         onloaderror: (_id, err) => {
-          console.warn('[FoyerFM] Stream error, fallbacking:', err);
+          if (requestId !== playbackRequestRef.current) return;
+          console.warn('[FoyerFM] Stream could not be loaded:', err);
           setPlaybackState('error');
+          setIsPlaying(false);
         }
       });
 
       howlRef.current = sound;
       sound.play();
     } catch (err) {
-      console.error('[FoyerFM] Howl init failed:', err);
+      if (requestId !== playbackRequestRef.current) return;
+      console.error('[FoyerFM] Could not resolve or start the selected stream:', err);
       setPlaybackState('error');
+      setIsPlaying(false);
     }
   };
 
   const handleTogglePlay = () => {
     if (isPlaying) {
+      playbackRequestRef.current += 1;
       if (howlRef.current) howlRef.current.pause();
       setIsPlaying(false);
     } else {
@@ -455,6 +483,7 @@ export const CivicMediaPlayer: React.FC = () => {
   };
 
   const handleStop = () => {
+    playbackRequestRef.current += 1;
     if (howlRef.current) {
       howlRef.current.stop();
     }
@@ -518,12 +547,13 @@ export const CivicMediaPlayer: React.FC = () => {
 
   // Audio spectrum visualizer canvas
   useEffect(() => {
+    if (isMinimized) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animId: number;
+    let animId: number | undefined;
     let phase = 0;
 
     const draw = () => {
@@ -548,13 +578,17 @@ export const CivicMediaPlayer: React.FC = () => {
         ctx.fillRect(i * (barWidth + 1), canvas.height - height, barWidth, height);
       }
 
-      phase += isPlaying ? 0.12 : 0.02;
-      animId = requestAnimationFrame(draw);
+      if (isPlaying) {
+        phase += 0.12;
+        animId = requestAnimationFrame(draw);
+      }
     };
 
     draw();
-    return () => cancelAnimationFrame(animId);
-  }, [isPlaying]);
+    return () => {
+      if (animId !== undefined) cancelAnimationFrame(animId);
+    };
+  }, [isPlaying, isMinimized]);
 
   return (
     <>
@@ -571,11 +605,11 @@ export const CivicMediaPlayer: React.FC = () => {
         ))}
       </div>
 
-      {/* MINIMIZED DOCK PILL (When user clicks MIN) */}
+      {/* MINIMIZED DOCK PILL */}
       {isMinimized ? (
         <div 
           onClick={() => setIsMinimized(false)}
-          className="fixed bottom-9 right-6 z-40 bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.9)] cursor-pointer hover:scale-105 transition-transform"
+          className="fixed bottom-9 right-6 z-40 bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.9)] cursor-pointer hover:scale-105 transition-transform landscape:bottom-auto landscape:top-14 landscape:right-4"
           title="Restore Godot Mixmaster (Foyer FM Console)"
         >
           <div className="w-5 h-5 rounded-full bg-[#0b1a1f] border border-[#5a6066] flex items-center justify-center">

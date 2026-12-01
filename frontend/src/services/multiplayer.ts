@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { CharacterConfig } from '../store/gameStore';
 import { Peer, DataConnection } from 'peerjs';
+import type { CivicSocialMesh } from './socialMesh';
 
 export interface ChatMessage {
   id: string;
@@ -125,6 +126,10 @@ const activeDataConnections = new Map<string, DataConnection>();
 const civicIdByPeerId = new Map<string, string>();
 const lobbyIdByPeerId = new Map<string, string>();
 const onlinePresenceByCivicId = new Map<string, OnlineFriend>();
+const meshPresenceByCivicId = new Map<string, OnlineFriend>();
+let socialMeshConnection: CivicSocialMesh | null = null;
+let socialMeshHeartbeat: number | null = null;
+let socialMeshGeneration = 0;
 
 // WebSocket instance (for backend server)
 let wsClient: WebSocket | null = null;
@@ -138,6 +143,69 @@ let localOnlyMode = false;
 let localServerPlayerId = '';
 
 export const getLocalPlayerPosition = () => ({ ...localPosition });
+
+function refreshOnlineFriends() {
+  const presence = new Map(onlinePresenceByCivicId);
+  meshPresenceByCivicId.forEach((friend, civicId) => presence.set(civicId, friend));
+  useMultiplayerStore.setState({ onlineFriends: [...presence.values()] });
+}
+
+function publishSocialMeshPresence() {
+  if (!socialMeshConnection || !localCivicId) return;
+  const state = useMultiplayerStore.getState();
+  void socialMeshConnection.publish(activeLobbyId, state.currentLobbyName).catch(error => {
+    console.warn('[CivicSocialMesh] Presence update failed:', error);
+  });
+}
+
+function stopSocialMesh() {
+  socialMeshGeneration += 1;
+  if (socialMeshHeartbeat !== null) {
+    window.clearInterval(socialMeshHeartbeat);
+    socialMeshHeartbeat = null;
+  }
+  const connection = socialMeshConnection;
+  socialMeshConnection = null;
+  if (connection) {
+    void connection.close().catch(error => console.warn('[CivicSocialMesh] Disconnect failed:', error));
+  }
+  meshPresenceByCivicId.clear();
+  refreshOnlineFriends();
+}
+
+function startSocialMesh() {
+  stopSocialMesh();
+  if (localOnlyMode || !localCivicId) return;
+  const generation = socialMeshGeneration;
+  const state = useMultiplayerStore.getState();
+  void import('./socialMesh').then(({ connectCivicSocialMesh }) => connectCivicSocialMesh(
+    localCivicId,
+    localUsername,
+    activeLobbyId,
+    state.currentLobbyName,
+    friend => {
+      meshPresenceByCivicId.set(friend.civicId, friend);
+      refreshOnlineFriends();
+    },
+    civicId => {
+      meshPresenceByCivicId.delete(civicId);
+      refreshOnlineFriends();
+    },
+    error => console.warn('[CivicSocialMesh] Peer event:', error)
+  )).then(connection => {
+    if (generation !== socialMeshGeneration) {
+      void connection.close().catch(error => console.warn('[CivicSocialMesh] Stale connection cleanup failed:', error));
+      return;
+    }
+    socialMeshConnection = connection;
+    publishSocialMeshPresence();
+    socialMeshHeartbeat = window.setInterval(publishSocialMeshPresence, 30000);
+  }).catch(error => {
+    if (generation === socialMeshGeneration) {
+      console.warn('[CivicSocialMesh] Could not join decentralized presence:', error);
+    }
+  });
+}
 
 // Deduplication cache for recently seen messages
 const processedMsgIds = new Set<string>();
@@ -221,6 +289,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     if (!localOnlyMode) {
       initPeerJS(localUsername, localCharacter, activeLobbyId);
     }
+    startSocialMesh();
 
     // 4. Send initial join announcement
     const joinTimeout = setTimeout(() => {
@@ -278,6 +347,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   },
 
   disconnect: () => {
+    stopSocialMesh();
     try {
       broadcastPacket({
         type: 'player_leave',
@@ -457,6 +527,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       const savedFriends = JSON.parse(localStorage.getItem(`civicverse:friend_civic_ids:${localCivicId}`) || '[]');
       useMultiplayerStore.setState({ friendCivicIds: Array.isArray(savedFriends) ? savedFriends.filter((id): id is string => typeof id === 'string').slice(0, 500) : [] });
     } catch { useMultiplayerStore.setState({ friendCivicIds: [] }); }
+    startSocialMesh();
 
     broadcastPacket({
       type: 'player_identity',
@@ -493,6 +564,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       players: new Map(),
       peerCount: 0
     });
+    publishSocialMeshPresence();
 
     // Notify WebSocket server
     if (wsClient && wsClient.readyState === WebSocket.OPEN) {
@@ -757,6 +829,7 @@ function handleIncomingNetworkMessage(data: any, source: string) {
         currentLobbyName: data.lobbyName || `Lobby ${activeLobbyId}`,
         availableLobbies: data.availableLobbies || store.availableLobbies
       });
+      publishSocialMeshPresence();
       break;
     }
 
@@ -769,14 +842,14 @@ function handleIncomingNetworkMessage(data: any, source: string) {
         lobbyName: typeof data.lobbyName === 'string' ? data.lobbyName : 'Gathering Grounds'
       };
       onlinePresenceByCivicId.set(presence.civicId, presence);
-      useMultiplayerStore.setState({ onlineFriends: [...onlinePresenceByCivicId.values()] });
+      refreshOnlineFriends();
       break;
     }
 
     case 'social_presence_leave': {
       if (typeof data.civicId !== 'string') return;
       onlinePresenceByCivicId.delete(data.civicId);
-      useMultiplayerStore.setState({ onlineFriends: [...onlinePresenceByCivicId.values()] });
+      refreshOnlineFriends();
       break;
     }
 
@@ -1022,11 +1095,11 @@ function setupConnection(conn: DataConnection, username: string, character?: Cha
     lobbyIdByPeerId.delete(conn.peer);
     if (departedCivicId) {
       onlinePresenceByCivicId.delete(departedCivicId);
-      useMultiplayerStore.setState({ onlineFriends: [...onlinePresenceByCivicId.values()] });
+      refreshOnlineFriends();
     }
     if (conn.peer === getRoomHostId(activeLobbyId)) {
       onlinePresenceByCivicId.clear();
-      useMultiplayerStore.setState({ onlineFriends: [] });
+      refreshOnlineFriends();
     } else if (peerInstance && !peerInstance.destroyed && peerInstance.id !== getRoomHostId(activeLobbyId)) {
       window.setTimeout(() => connectToRemotePeer(getRoomHostId(activeLobbyId), localUsername, localCharacter), 2500);
     }

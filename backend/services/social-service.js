@@ -9,6 +9,8 @@ const mediaDirectory = path.join(path.dirname(storePath), 'social-media')
 const streams = new Set()
 const usedNonces = new Map()
 const DID_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+const MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const MAX_MAILBOX_MESSAGES = 100
 const mediaExtensions = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -22,14 +24,16 @@ const mediaExtensions = {
 }
 
 function readStore() {
-  if (!fs.existsSync(storePath)) return { profiles: {}, posts: [], relationships: [], groups: [], storefronts: {} }
+  if (!fs.existsSync(storePath)) return { profiles: {}, posts: [], relationships: [], groups: [], storefronts: {}, dmKeys: {}, mailboxes: {} }
   const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'))
   return {
     profiles: parsed.profiles || {},
     posts: Array.isArray(parsed.posts) ? parsed.posts : [],
     relationships: Array.isArray(parsed.relationships) ? parsed.relationships : [],
     groups: Array.isArray(parsed.groups) ? parsed.groups : [],
-    storefronts: parsed.storefronts && typeof parsed.storefronts === 'object' ? parsed.storefronts : {}
+    storefronts: parsed.storefronts && typeof parsed.storefronts === 'object' ? parsed.storefronts : {},
+    dmKeys: parsed.dmKeys && typeof parsed.dmKeys === 'object' ? parsed.dmKeys : {},
+    mailboxes: parsed.mailboxes && typeof parsed.mailboxes === 'object' ? parsed.mailboxes : {}
   }
 }
 
@@ -100,6 +104,8 @@ function verifySignedAction(req, res, next) {
     usedNonces.set(payload.nonce, Date.now())
 
     req.socialAction = payload
+    req.socialIdentityPublicKey = publicKey
+    req.socialSignature = signature
     next()
   } catch (error) {
     next(error)
@@ -119,6 +125,47 @@ function publishUpdate() {
 
 function publicProfile(profile) {
   return profile ? { effect: 'none', ...profile } : null
+}
+
+function isCivicId(value) {
+  return typeof value === 'string' && /^did:civic:[0-9a-f]{32}$/.test(value)
+}
+
+function areAcceptedFriends(leftId, rightId) {
+  return store.relationships.some(row => row.type === 'friend' && row.status === 'accepted' &&
+    ((row.actorId === leftId && row.targetId === rightId) || (row.actorId === rightId && row.targetId === leftId)))
+}
+
+function isP256PublicKey(value) {
+  if (!value || typeof value !== 'object' || value.kty !== 'EC' || value.crv !== 'P-256' ||
+      typeof value.x !== 'string' || typeof value.y !== 'string' || 'd' in value) return false
+  try {
+    const key = crypto.createPublicKey({ key: value, format: 'jwk' })
+    return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails.namedCurve === 'prime256v1'
+  } catch {
+    return false
+  }
+}
+
+function decodeBase64Url(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) return null
+  const decoded = Buffer.from(value, 'base64url')
+  return decoded.toString('base64url') === value ? decoded : null
+}
+
+function pruneMailboxes(now = Date.now()) {
+  let changed = false
+  for (const [recipientId, messages] of Object.entries(store.mailboxes)) {
+    const retained = Array.isArray(messages)
+      ? messages.filter(message => Number.isFinite(message.expiresAt) && message.expiresAt > now)
+      : []
+    if (!Array.isArray(messages) || retained.length !== messages.length) {
+      changed = true
+      if (retained.length) store.mailboxes[recipientId] = retained
+      else delete store.mailboxes[recipientId]
+    }
+  }
+  return changed
 }
 
 router.get('/media/:mediaId', (req, res, next) => {
@@ -327,6 +374,137 @@ router.post('/relationships', verifySignedAction, (req, res) => {
   saveStore()
   publishUpdate()
   res.json({ saved: true })
+})
+
+router.post('/messages/key', verifySignedAction, (req, res) => {
+  const action = req.socialAction
+  const peerId = action.peerId
+  if (action.type !== 'direct_message_key' || !isCivicId(peerId) || peerId === action.actorId) {
+    return res.status(400).json({ error: 'invalid_direct_message_key' })
+  }
+  if (!areAcceptedFriends(action.actorId, peerId)) {
+    return res.status(403).json({ error: 'friendship_required' })
+  }
+  if (!isP256PublicKey(action.publicKey)) {
+    return res.status(400).json({ error: 'invalid_direct_message_public_key' })
+  }
+
+  store.dmKeys[`${action.actorId}:${peerId}`] = {
+    actorId: action.actorId,
+    peerId,
+    publicKey: action.publicKey,
+    identityPublicKey: req.socialIdentityPublicKey,
+    signature: req.socialSignature,
+    signedPayload: action,
+    updatedAt: Date.now()
+  }
+  saveStore()
+  res.json({ published: true })
+})
+
+router.post('/messages/key/poll', verifySignedAction, (req, res) => {
+  const action = req.socialAction
+  const peerId = action.peerId
+  if (action.type !== 'direct_message_key_poll' || !isCivicId(peerId) || peerId === action.actorId) {
+    return res.status(400).json({ error: 'invalid_direct_message_key_request' })
+  }
+  if (!areAcceptedFriends(action.actorId, peerId)) {
+    return res.status(403).json({ error: 'friendship_required' })
+  }
+  const published = store.dmKeys[`${peerId}:${action.actorId}`]
+  if (!published) return res.status(404).json({ error: 'direct_message_key_not_found' })
+  res.json({
+    publicKey: published.publicKey,
+    identityPublicKey: published.identityPublicKey,
+    signature: published.signature,
+    signedPayload: published.signedPayload
+  })
+})
+
+router.post('/messages/send', verifySignedAction, (req, res) => {
+  const action = req.socialAction
+  const recipientId = action.recipientId
+  const envelope = action.envelope
+  if (action.type !== 'direct_message' || !isCivicId(recipientId) || recipientId === action.actorId ||
+      typeof action.messageId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(action.messageId)) {
+    return res.status(400).json({ error: 'invalid_direct_message' })
+  }
+  if (!areAcceptedFriends(action.actorId, recipientId)) {
+    return res.status(403).json({ error: 'friendship_required' })
+  }
+  const ciphertext = envelope && decodeBase64Url(envelope.ciphertext)
+  const iv = envelope && decodeBase64Url(envelope.iv)
+  if (!ciphertext || ciphertext.length < 16 || ciphertext.length > 16 * 1024 ||
+      !iv || iv.length !== 12 || !isP256PublicKey(envelope.senderPublicKey)) {
+    return res.status(400).json({ error: 'invalid_direct_message_envelope' })
+  }
+  const senderKey = store.dmKeys[`${action.actorId}:${recipientId}`]
+  if (!senderKey || canonicalize(senderKey.publicKey) !== canonicalize(envelope.senderPublicKey)) {
+    return res.status(409).json({ error: 'sender_direct_message_key_not_published' })
+  }
+
+  const now = Date.now()
+  const mailboxesChanged = pruneMailboxes(now)
+  const mailbox = store.mailboxes[recipientId] || []
+  if (mailbox.some(message => message.id === action.messageId)) {
+    if (mailboxesChanged) saveStore()
+    return res.json({ queued: true, messageId: action.messageId, expiresAt: mailbox.find(message => message.id === action.messageId).expiresAt })
+  }
+  if (mailbox.length >= MAX_MAILBOX_MESSAGES) {
+    if (mailboxesChanged) saveStore()
+    return res.status(429).json({ error: 'direct_message_mailbox_full' })
+  }
+  const message = {
+    id: action.messageId,
+    senderId: action.actorId,
+    senderName: typeof action.actorUsername === 'string' ? action.actorUsername.slice(0, 48) : 'Citizen',
+    createdAt: now,
+    expiresAt: now + MESSAGE_TTL_MS,
+    envelope
+  }
+  mailbox.push(message)
+  store.mailboxes[recipientId] = mailbox
+  saveStore()
+  res.status(202).json({ queued: true, messageId: message.id, expiresAt: message.expiresAt })
+})
+
+router.post('/messages/poll', verifySignedAction, (req, res) => {
+  const action = req.socialAction
+  const senderId = action.senderId
+  if (action.type !== 'direct_message_poll' || !isCivicId(senderId) || senderId === action.actorId) {
+    return res.status(400).json({ error: 'invalid_direct_message_poll' })
+  }
+  if (!areAcceptedFriends(action.actorId, senderId)) {
+    return res.status(403).json({ error: 'friendship_required' })
+  }
+  const mailboxesChanged = pruneMailboxes()
+  const mailbox = store.mailboxes[action.actorId] || []
+  const messages = mailbox.filter(message => message.senderId === senderId).slice(0, 50)
+  if (mailboxesChanged) saveStore()
+  res.json({ messages })
+})
+
+router.post('/messages/ack', verifySignedAction, (req, res) => {
+  const action = req.socialAction
+  const senderId = action.senderId
+  const messageIds = action.messageIds
+  if (action.type !== 'direct_message_ack' || !isCivicId(senderId) || senderId === action.actorId ||
+      !Array.isArray(messageIds) || !messageIds.length || messageIds.length > 50 ||
+      messageIds.some(id => typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) {
+    return res.status(400).json({ error: 'invalid_direct_message_ack' })
+  }
+  if (!areAcceptedFriends(action.actorId, senderId)) {
+    return res.status(403).json({ error: 'friendship_required' })
+  }
+  const acknowledgedIds = new Set(messageIds)
+  const mailbox = store.mailboxes[action.actorId] || []
+  const retained = mailbox.filter(message => message.senderId !== senderId || !acknowledgedIds.has(message.id))
+  if (retained.length !== mailbox.length) {
+    if (retained.length) store.mailboxes[action.actorId] = retained
+    else delete store.mailboxes[action.actorId]
+    saveStore()
+  }
+  res.json({ acknowledged: mailbox.length - retained.length })
 })
 
 router.post('/posts', verifySignedAction, (req, res) => {

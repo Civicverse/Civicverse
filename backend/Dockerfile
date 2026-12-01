@@ -1,10 +1,10 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY backend/package.json ./backend/package.json
 COPY frontend/package.json ./frontend/package.json
 COPY packages/ ./packages/
-COPY scripts/setup-desktop.js ./scripts/setup-desktop.js
+COPY scripts/setup-desktop.js scripts/postinstall.cjs scripts/patch-bittorrent-ip.cjs ./scripts/
 ENV CI=true
 RUN npm ci --omit=dev --workspace=backend
 
@@ -18,5 +18,5 @@ RUN mkdir -p /app/data/miner && \
     rm /tmp/xmrig.tar.gz && \
     chmod +x /app/data/miner/xmrig
 
-EXPOSE 3003 8080
+EXPOSE 3003 8080 6881/tcp 6881/udp
 CMD ["node", "start.js"]

@@ -5,6 +5,8 @@ import { CharacterViewer } from '../components/3d/CharacterViewer'
 import { CIVICVERSE_LOGO } from '../assets/logo'
 import { socialService } from '../services/social'
 import { GRAPHICS_PRESETS, getGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from '../lib/gameGraphics'
+import { getTouchControlsEnabled, saveTouchControlsEnabled } from '../lib/gameControls'
+import { deleteVaultMedia, getVaultMediaObjectUrl, saveVaultMedia } from '../lib/civicVaultStore'
 import {
   Shield,
   Check,
@@ -71,6 +73,7 @@ export interface UserSong {
   priceOutright: number // in XMR (e.g. 0.0774 = $12.00 outright)
   isBroadcast: boolean
   sellerAddress?: string // Monero wallet address
+  vaultMediaId?: string
 }
 
 export interface BoughtSong {
@@ -429,6 +432,7 @@ export default function CivicVaultPage() {
   const [newSongTitle, setNewSongTitle] = useState('')
   const [newSongArtist, setNewSongArtist] = useState(user.username)
   const [newSongUrl, setNewSongUrl] = useState('')
+  const [newSongVaultMediaId, setNewSongVaultMediaId] = useState<string>()
   const [uploadedFileName, setUploadedFileName] = useState('')
   const [newSongPriceRights, setNewSongPriceRights] = useState(0.0065) // ~$1.00/mo
   const [newSongPriceOutright, setNewSongPriceOutright] = useState(0.0774) // ~$12.00 outright
@@ -473,9 +477,57 @@ export default function CivicVaultPage() {
   const [newVideoTitle, setNewVideoTitle] = useState('')
   const [newVideoDesc, setNewVideoDesc] = useState('')
   const [newVideoUrl, setNewVideoUrl] = useState('')
+  const [newVideoVaultMediaId, setNewVideoVaultMediaId] = useState<string>()
   const [uploadedVideoFileName, setUploadedVideoFileName] = useState('')
   const [newVideoCivicWatch, setNewVideoCivicWatch] = useState(true)
   const [newVideoBillboards, setNewVideoBillboards] = useState(true)
+  const [vaultMediaError, setVaultMediaError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    const restoreVaultMedia = async () => {
+      const restoredSongs = new Map<string, string>()
+      const restoredVideos = new Map<string, string>()
+      const failures: string[] = []
+
+      for (const song of mySongs) {
+        if (!song.vaultMediaId) continue
+        try {
+          restoredSongs.set(song.id, await getVaultMediaObjectUrl(song.vaultMediaId))
+        } catch (error) {
+          failures.push(`${song.title}: ${error instanceof Error ? error.message : 'media unavailable'}`)
+        }
+      }
+      for (const video of myVideos) {
+        if (!video.vaultMediaId) continue
+        try {
+          restoredVideos.set(video.id, await getVaultMediaObjectUrl(video.vaultMediaId))
+        } catch (error) {
+          failures.push(`${video.title}: ${error instanceof Error ? error.message : 'media unavailable'}`)
+        }
+      }
+
+      if (!active) return
+      if (restoredSongs.size) {
+        setMySongs(current => current.map(song => {
+          const url = restoredSongs.get(song.id)
+          return url ? { ...song, url } : song
+        }))
+      }
+      if (restoredVideos.size) {
+        setMyVideos(current => current.map(video => {
+          const url = restoredVideos.get(video.id)
+          return url ? { ...video, url } : video
+        }))
+      }
+      if (failures.length) setVaultMediaError(`Some saved Vault media could not be restored: ${failures.join('; ')}`)
+    }
+
+    void restoreVaultMedia().catch(error => {
+      if (active) setVaultMediaError(error instanceof Error ? error.message : 'Vault media could not be restored.')
+    })
+    return () => { active = false }
+  }, [])
 
   // Video Settings / Broadcast Menu Modal
   const [settingsVideo, setSettingsVideo] = useState<UserVideo | null>(null)
@@ -495,10 +547,17 @@ export default function CivicVaultPage() {
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false)
   const [showSettingsDropdown, setShowSettingsDropdown] = useState<boolean>(false)
   const [graphicsQuality, setGraphicsQualityUI] = useState<GraphicsQuality>(() => getGraphicsQuality())
+  const [touchControlsEnabled, setTouchControlsEnabledUI] = useState<boolean>(() => getTouchControlsEnabled())
 
   const handleGraphicsQualityChange = (quality: GraphicsQuality) => {
     setGraphicsQualityUI(quality)
     saveGraphicsQuality(quality)
+  }
+
+  const handleTouchControlsToggle = () => {
+    const next = !touchControlsEnabled
+    setTouchControlsEnabledUI(next)
+    saveTouchControlsEnabled(next)
   }
 
   const handleToggleGlobalSharing = (targetState?: boolean) => {
@@ -546,7 +605,8 @@ export default function CivicVaultPage() {
         creatorCivicId: user.civicId,
         priceRights: broadcastSong.priceRights,
         priceOutright: broadcastSong.priceOutright,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        vaultMediaId: broadcastSong.vaultMediaId
       }
       setFoyerBroadcast(track)
     } else {
@@ -556,7 +616,11 @@ export default function CivicVaultPage() {
 
   // Save songs to localStorage
   useEffect(() => {
-    localStorage.setItem('civicverse:my_music', JSON.stringify(mySongs))
+    const persistedSongs = mySongs.map(song => ({
+      ...song,
+      url: (song.vaultMediaId || (typeof song.url === 'string' && song.url.startsWith('blob:'))) ? '' : song.url
+    }))
+    localStorage.setItem('civicverse:my_music', JSON.stringify(persistedSongs))
   }, [mySongs])
 
   // Save bought songs to localStorage
@@ -620,24 +684,65 @@ export default function CivicVaultPage() {
     )
   }
 
-  // Real File Upload Handler (FileReader to Data URL for full offline playback)
-  const handleAudioFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSongUrlChange = (url: string) => {
+    if (newSongVaultMediaId) {
+      void deleteVaultMedia(newSongVaultMediaId).catch(error => {
+        setVaultMediaError(error instanceof Error ? error.message : 'Temporary audio could not be removed from your Vault.')
+      })
+      setNewSongVaultMediaId(undefined)
+    }
+    setNewSongUrl(url)
+  }
+
+  const handleCloseAddSongModal = () => {
+    if (newSongVaultMediaId) {
+      void deleteVaultMedia(newSongVaultMediaId).catch(error => {
+        setVaultMediaError(error instanceof Error ? error.message : 'Temporary audio could not be removed from your Vault.')
+      })
+      setNewSongVaultMediaId(undefined)
+      setNewSongUrl('')
+      setUploadedFileName('')
+    }
+    setShowAddSongModal(false)
+  }
+
+  const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
-    setUploadedFileName(file.name)
-    if (!newSongTitle.trim()) {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
-      setNewSongTitle(cleanName)
+    if (file.type && !file.type.startsWith('audio/')) {
+      setVaultMediaError('Select an audio file to add it to your Vault.')
+      e.target.value = ''
+      return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setNewSongUrl(reader.result)
+    const previousMediaId = newSongVaultMediaId
+    let savedMediaId: string | undefined
+    try {
+      const saved = await saveVaultMedia(file)
+      savedMediaId = saved.id
+      const url = await getVaultMediaObjectUrl(saved.id)
+      if (previousMediaId) await deleteVaultMedia(previousMediaId)
+      setNewSongVaultMediaId(saved.id)
+      setNewSongUrl(url)
+      setUploadedFileName(file.name)
+      setVaultMediaError('')
+      if (!newSongTitle.trim()) {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
+        setNewSongTitle(cleanName)
       }
+    } catch (error) {
+      if (savedMediaId) {
+        try {
+          await deleteVaultMedia(savedMediaId)
+        } catch (cleanupError) {
+          console.warn('[Vault] Could not clean up an incomplete audio upload.', cleanupError)
+        }
+      }
+      setVaultMediaError(error instanceof Error ? error.message : 'Audio file could not be saved to your Vault.')
+    } finally {
+      e.target.value = ''
     }
-    reader.readAsDataURL(file)
   }
 
   // Handle adding a new song
@@ -653,6 +758,7 @@ export default function CivicVaultPage() {
       title: newSongTitle.trim(),
       artist: newSongArtist.trim() || user.username,
       url: newSongUrl.trim(),
+      vaultMediaId: newSongVaultMediaId,
       priceRights: Number(newSongPriceRights) || 0.0065,
       priceOutright: Number(newSongPriceOutright) || 0.0774,
       isBroadcast: newSongBroadcast,
@@ -668,11 +774,21 @@ export default function CivicVaultPage() {
 
     setNewSongTitle('')
     setNewSongUrl('')
+    setNewSongVaultMediaId(undefined)
     setUploadedFileName('')
     setShowAddSongModal(false)
   }
 
-  const handleDeleteSong = (songId: string) => {
+  const handleDeleteSong = async (songId: string) => {
+    const song = mySongs.find(item => item.id === songId)
+    if (song?.vaultMediaId) {
+      try {
+        await deleteVaultMedia(song.vaultMediaId)
+      } catch (error) {
+        setVaultMediaError(error instanceof Error ? error.message : 'Saved audio could not be deleted.')
+        return
+      }
+    }
     setMySongs(prev => prev.filter(s => s.id !== songId))
     if (isPlayingSong && currentPlayingId === songId && audioRef.current) {
       audioRef.current.pause()
@@ -839,30 +955,64 @@ export default function CivicVaultPage() {
     setTimeout(() => setAboutMeSaveStatus(''), 4000)
   }
 
-  // Real Video File Upload Handler (ObjectURL + Data URL for offline / local playback)
-  const handleVideoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVideoUrlChange = (url: string) => {
+    if (newVideoVaultMediaId) {
+      void deleteVaultMedia(newVideoVaultMediaId).catch(error => {
+        setVaultMediaError(error instanceof Error ? error.message : 'Temporary video could not be removed from your Vault.')
+      })
+      setNewVideoVaultMediaId(undefined)
+    }
+    setNewVideoUrl(url)
+  }
+
+  const handleCloseAddVideoModal = () => {
+    if (newVideoVaultMediaId) {
+      void deleteVaultMedia(newVideoVaultMediaId).catch(error => {
+        setVaultMediaError(error instanceof Error ? error.message : 'Temporary video could not be removed from your Vault.')
+      })
+      setNewVideoVaultMediaId(undefined)
+      setNewVideoUrl('')
+      setUploadedVideoFileName('')
+    }
+    setShowAddVideoModal(false)
+  }
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
-    setUploadedVideoFileName(file.name)
-    if (!newVideoTitle.trim()) {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
-      setNewVideoTitle(cleanName)
+    if (file.type && !file.type.startsWith('video/')) {
+      setVaultMediaError('Select a video file to add it to your Vault.')
+      e.target.value = ''
+      return
     }
 
-    // Instant local object URL for immediate playback & preview
-    const blobUrl = URL.createObjectURL(file)
-    setNewVideoUrl(blobUrl)
-
-    // Also read as data URL if file size is reasonable (< 15MB) for persistent storage
-    if (file.size < 15 * 1024 * 1024) {
-      const reader = new FileReader()
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setNewVideoUrl(reader.result)
+    const previousMediaId = newVideoVaultMediaId
+    let savedMediaId: string | undefined
+    try {
+      const saved = await saveVaultMedia(file)
+      savedMediaId = saved.id
+      const url = await getVaultMediaObjectUrl(saved.id)
+      if (previousMediaId) await deleteVaultMedia(previousMediaId)
+      setNewVideoVaultMediaId(saved.id)
+      setNewVideoUrl(url)
+      setUploadedVideoFileName(file.name)
+      setVaultMediaError('')
+      if (!newVideoTitle.trim()) {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')
+        setNewVideoTitle(cleanName)
+      }
+    } catch (error) {
+      if (savedMediaId) {
+        try {
+          await deleteVaultMedia(savedMediaId)
+        } catch (cleanupError) {
+          console.warn('[Vault] Could not clean up an incomplete video upload.', cleanupError)
         }
       }
-      reader.readAsDataURL(file)
+      setVaultMediaError(error instanceof Error ? error.message : 'Video file could not be saved to your Vault.')
+    } finally {
+      e.target.value = ''
     }
   }
 
@@ -879,6 +1029,7 @@ export default function CivicVaultPage() {
       title: newVideoTitle.trim(),
       description: newVideoDesc.trim(),
       url: newVideoUrl.trim(),
+      vaultMediaId: newVideoVaultMediaId,
       creatorUsername: user.username,
       creatorCivicId: user.civicId,
       uploadedAt: Date.now(),
@@ -890,12 +1041,22 @@ export default function CivicVaultPage() {
     setNewVideoTitle('')
     setNewVideoDesc('')
     setNewVideoUrl('')
+    setNewVideoVaultMediaId(undefined)
     setUploadedVideoFileName('')
     setShowAddVideoModal(false)
   }
 
   // Handle Delete Video
-  const handleDeleteVideo = (videoId: string) => {
+  const handleDeleteVideo = async (videoId: string) => {
+    const video = myVideos.find(item => item.id === videoId)
+    if (video?.vaultMediaId) {
+      try {
+        await deleteVaultMedia(video.vaultMediaId)
+      } catch (error) {
+        setVaultMediaError(error instanceof Error ? error.message : 'Saved video could not be deleted.')
+        return
+      }
+    }
     setMyVideos(prev => prev.filter(v => v.id !== videoId))
     if (playingVideo?.id === videoId) setPlayingVideo(null)
     if (settingsVideo?.id === videoId) setSettingsVideo(null)
@@ -1317,6 +1478,29 @@ export default function CivicVaultPage() {
                         </div>
                       </section>
 
+                      <section className="rounded-lg border border-cyan-400/25 bg-[#0e131b]/80 p-2.5">
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-white">Phone & Tablet Touch Controls</div>
+                            <p className="text-[9px] leading-tight text-gray-400">
+                              Landscape-first controls on supported phones and tablets only.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleTouchControlsToggle}
+                            aria-pressed={touchControlsEnabled}
+                            className={`shrink-0 rounded px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition ${
+                              touchControlsEnabled
+                                ? 'bg-emerald-500 text-black shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+                                : 'border border-[#3e4f68] bg-[#1e2736] text-gray-300'
+                            }`}
+                          >
+                            {touchControlsEnabled ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+                      </section>
+
                       {/* Master Public Media Sharing Toggle */}
                       <div className="bg-[#0e131b]/80 border border-[#2e3b4e] rounded-lg p-2.5 flex items-center justify-between gap-2.5">
                         <div className="min-w-0">
@@ -1494,12 +1678,13 @@ export default function CivicVaultPage() {
                     user.character || {
                       skinColor: '#e0ac69',
                       hairColor: '#4a3b2a',
-                      shirtColor: '#00d9ff',
-                      pantsColor: '#1a1a2e',
-                      shoesColor: '#333333',
+                      shirtColor: '#344454',
+                      pantsColor: '#4a5050',
+                      shoesColor: '#1c2026',
                       hairStyle: 'short',
                       accessory: 'none',
-                      bodyType: 'athletic'
+                      bodyType: 'athletic',
+                      outfit: 'armor'
                     }
                   }
                   className="w-full h-full"
@@ -2365,11 +2550,19 @@ export default function CivicVaultPage() {
       {/* ========================================================================= */}
       {/* MODAL 1: UPLOAD REAL AUDIO FILE / BROADCAST TO FOYER FM */}
       {/* ========================================================================= */}
+      {vaultMediaError && (
+        <div role="alert" className="fixed bottom-4 right-4 z-[220] max-w-lg rounded-lg border border-rose-400/50 bg-[#160d12] px-4 py-3 text-xs text-rose-200 shadow-xl">
+          <div className="flex items-start gap-3">
+            <span>{vaultMediaError}</span>
+            <button type="button" onClick={() => setVaultMediaError('')} aria-label="Dismiss Vault media error" className="font-bold text-white">✕</button>
+          </div>
+        </div>
+      )}
       {showAddSongModal && (
         <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
           <div className="max-w-md w-full bg-stainless-steel-panel border-2 border-stainless-steel rounded-2xl p-6 relative shadow-[0_15px_50px_rgba(0,0,0,0.8)]">
             <button
-              onClick={() => setShowAddSongModal(false)}
+              onClick={handleCloseAddSongModal}
               className="absolute top-4 right-4 text-gray-400 hover:text-white"
             >
               ✕
@@ -2433,7 +2626,7 @@ export default function CivicVaultPage() {
                   required
                   placeholder="https://... or loaded from audio file"
                   value={newSongUrl}
-                  onChange={e => setNewSongUrl(e.target.value)}
+                  onChange={e => handleSongUrlChange(e.target.value)}
                   className="w-full bg-[#0c1017] border border-[#2e3b4e] rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono text-[11px]"
                 />
               </div>
@@ -2485,7 +2678,7 @@ export default function CivicVaultPage() {
               <div className="flex justify-end gap-2 pt-4">
                 <button
                   type="button"
-                  onClick={() => setShowAddSongModal(false)}
+                  onClick={handleCloseAddSongModal}
                   className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-white"
                 >
                   Cancel
@@ -2834,7 +3027,7 @@ export default function CivicVaultPage() {
         <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fade-in">
           <div className="max-w-lg w-full bg-stainless-steel-panel border-2 border-stainless-steel rounded-2xl p-6 relative shadow-[0_20px_60px_rgba(0,0,0,0.85)] text-white">
             <button
-              onClick={() => setShowAddVideoModal(false)}
+              onClick={handleCloseAddVideoModal}
               className="absolute top-4 right-4 text-gray-400 hover:text-white transition"
             >
               ✕
@@ -2906,7 +3099,7 @@ export default function CivicVaultPage() {
                   required
                   placeholder="https://... or loaded from local video file"
                   value={newVideoUrl}
-                  onChange={e => setNewVideoUrl(e.target.value)}
+                  onChange={e => handleVideoUrlChange(e.target.value)}
                   className="w-full bg-[#0c1017] border border-[#2e3b4e] rounded px-3 py-2 text-xs text-cyan-200 font-mono text-[10.5px] focus:outline-none focus:border-cyan-400"
                 />
               </div>
@@ -2961,7 +3154,7 @@ export default function CivicVaultPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddVideoModal(false)}
+                  onClick={handleCloseAddVideoModal}
                   className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-white"
                 >
                   Cancel

@@ -14,12 +14,13 @@ export function CharacterCreatorPage() {
   const [config, setConfig] = useState<CharacterConfig>(user?.character || {
     skinColor: '#e0ac69',
     hairColor: '#4a3b2a',
-    shirtColor: '#00d9ff',
-    pantsColor: '#1a1a2e',
-    shoesColor: '#333333',
+    shirtColor: '#344454',
+    pantsColor: '#4a5050',
+    shoesColor: '#1c2026',
     hairStyle: 'short',
     accessory: 'none',
-    bodyType: 'athletic'
+    bodyType: 'athletic',
+    outfit: 'armor'
   });
 
   const [activeTab, setActiveTab] = useState<'body' | 'outfit' | 'style'>('body');
@@ -195,10 +196,10 @@ export function CharacterCreatorPage() {
                     <div>
                         <label className="block text-gray-400 text-sm mb-3">Wardrobe Style</label>
                         <div className="grid grid-cols-2 gap-3">
-                            {(['casual', 'streetwear', 'formal', 'armor', 'cyberpunk', 'explorer', 'ceremonial'] as const).map((outfit) => (
+                            {(['casual', 'streetwear', 'formal', 'armor', 'cyberpunk', 'explorer', 'ceremonial', 'robot'] as const).map((outfit) => (
                                 <button key={outfit} type="button" onClick={() => setConfig({...config, outfit})}
                                     className={`p-3 rounded-lg border text-sm font-medium capitalize transition-all ${config.outfit === outfit ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan' : 'border-gray-700 bg-dark-800 text-gray-400'}`}>
-                                    {outfit}
+                                    {outfit === 'robot' ? 'Combat robot' : outfit}
                                 </button>
                             ))}
                         </div>

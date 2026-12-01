@@ -4,6 +4,8 @@
  * Integrates with Radio-Browser (60,000+ community-expanded stations) & Open Podcast Directories
  */
 
+import { getVaultMediaObjectUrl } from '../lib/civicVaultStore';
+
 export interface MediaStation {
   id: string;
   name: string;
@@ -30,6 +32,7 @@ export interface TrackMetadata {
   priceRights?: number;
   priceOutright?: number;
   songUrl?: string;
+  vaultMediaId?: string;
 }
 
 export interface FoyerBroadcastTrack {
@@ -43,6 +46,7 @@ export interface FoyerBroadcastTrack {
   priceRights: number;
   priceOutright: number;
   timestamp: number;
+  vaultMediaId?: string;
 }
 
 export function isFoyerFmSharingEnabled(): boolean {
@@ -82,10 +86,20 @@ export function getFoyerBroadcast(): FoyerBroadcastTrack | null {
   }
 }
 
+export async function getRestoredFoyerBroadcast(): Promise<FoyerBroadcastTrack | null> {
+  const broadcast = getFoyerBroadcast();
+  if (!broadcast?.vaultMediaId) return broadcast;
+  return { ...broadcast, url: await getVaultMediaObjectUrl(broadcast.vaultMediaId) };
+}
+
 export function setFoyerBroadcast(track: FoyerBroadcastTrack | null): void {
   try {
     if (track && isFoyerFmSharingEnabled()) {
-      localStorage.setItem('civicverse:foyer_fm_broadcast', JSON.stringify(track));
+      const persistedTrack = {
+        ...track,
+        url: track.vaultMediaId || track.url.startsWith('blob:') ? '' : track.url
+      };
+      localStorage.setItem('civicverse:foyer_fm_broadcast', JSON.stringify(persistedTrack));
     } else {
       localStorage.removeItem('civicverse:foyer_fm_broadcast');
     }
@@ -103,6 +117,7 @@ export interface UserVideo {
   uploadedAt: number;
   shareToCivicWatch: boolean;
   shareToBillboards: boolean;
+  vaultMediaId?: string;
 }
 
 export function isGlobalSharingEnabled(): boolean {
@@ -136,9 +151,26 @@ export function getUserBroadcastVideos(): UserVideo[] {
   }
 }
 
+export async function getRestoredUserBroadcastVideos(): Promise<UserVideo[]> {
+  const restoredVideos = await Promise.all(getUserBroadcastVideos().map(async video => {
+    if (!video.vaultMediaId) return video;
+    try {
+      return { ...video, url: await getVaultMediaObjectUrl(video.vaultMediaId) };
+    } catch (error) {
+      console.warn(`[CivicVault] Could not restore saved video "${video.title}".`, error);
+      return null;
+    }
+  }));
+  return restoredVideos.filter((video): video is UserVideo => video !== null);
+}
+
 export function setUserBroadcastVideos(videos: UserVideo[]): void {
   try {
-    localStorage.setItem('civicverse:my_videos', JSON.stringify(videos));
+    const persistedVideos = videos.map(video => ({
+      ...video,
+      url: (video.vaultMediaId || (typeof video.url === 'string' && video.url.startsWith('blob:'))) ? '' : video.url
+    }));
+    localStorage.setItem('civicverse:my_videos', JSON.stringify(persistedVideos));
     window.dispatchEvent(new Event('civicverse_videos_changed'));
     window.dispatchEvent(new Event('civicwatch_broadcast_changed'));
     window.dispatchEvent(new Event('billboard_broadcast_changed'));
@@ -170,7 +202,7 @@ export async function fetchLiveTrackMetadata(station: MediaStation): Promise<Tra
 
   // 0. Check for Foyer FM Community Broadcast
   if (station.id === 'foyer-fm') {
-    const broadcast = getFoyerBroadcast();
+    const broadcast = await getRestoredFoyerBroadcast();
     if (broadcast) {
       return {
         title: broadcast.title,
@@ -182,7 +214,8 @@ export async function fetchLiveTrackMetadata(station: MediaStation): Promise<Tra
         creatorUsername: broadcast.creatorUsername,
         priceRights: broadcast.priceRights,
         priceOutright: broadcast.priceOutright,
-        songUrl: broadcast.url
+        songUrl: broadcast.url,
+        vaultMediaId: broadcast.vaultMediaId
       };
     }
     return {

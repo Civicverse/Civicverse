@@ -7,6 +7,9 @@ services:
     ports:
       - "3003:3003"
       - "8080:8080"
+      - "6881:6881/tcp"
+      - "6881:6881/udp"
+    restart: unless-stopped
     volumes:
       - ./data:/app/data
     networks:
@@ -19,6 +22,7 @@ services:
     container_name: civicverse_rebuilt_frontend
     ports:
       - 3000:80
+    restart: unless-stopped
     depends_on:
       - backend
     networks:

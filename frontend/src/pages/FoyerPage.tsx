@@ -27,6 +27,12 @@ export default function FoyerPage() {
     return () => document.removeEventListener('fullscreenchange', syncFullscreenState);
   }, []);
 
+  useEffect(() => {
+    const toggleControls = () => setIsControlsOpen(open => !open);
+    window.addEventListener('civicverse:toggle-controls', toggleControls);
+    return () => window.removeEventListener('civicverse:toggle-controls', toggleControls);
+  }, []);
+
   const toggleGameFullscreen = async () => {
     const viewport = gameViewportRef.current;
     if (!viewport) return;
@@ -122,6 +128,19 @@ export default function FoyerPage() {
                     </div>
                   </div>
 
+                  <div className="flex items-center justify-between gap-3 py-1 border-b border-[#1f2937]/50">
+                    <span className="text-gray-300 font-medium">Gamepad</span>
+                    <span className="text-right text-gray-300">Xbox 360, Xbox, PlayStation, Switch & Backbone · left stick move · right stick look · LT/RT aim/fire · A jump · X use · Y view · LB/RB or D-pad weapons · L3 run · R3 recenter · Start controls</span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 py-1 border-b border-[#1f2937]/50">
+                    <span className="text-gray-300 font-medium">Touchscreen</span>
+                    <span className="text-right text-gray-300">
+                      Landscape recommended · toggle in Vault Settings<br />
+                      Left stick move · drag right side to look · AIM / FIRE / JUMP / RUN / BRAKE / USE / VIEW
+                    </span>
+                  </div>
+
                   <div className="flex items-center justify-between py-1 border-b border-[#1f2937]/50">
                     <span className="text-gray-300 font-medium">Interact / Link</span>
                     <span className="text-gray-300">Click building or aim + <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 font-mono text-[10px] text-white">E</kbd></span>
@@ -160,7 +179,7 @@ export default function FoyerPage() {
                       <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 font-mono text-[10px] text-white">E</kbd>
                       {' or '}
                       <kbd className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 font-mono text-[10px] text-white">Z</kbd>
-                      {' near a car · WASD drive · Shift boost · Space brake'}
+                      {' near a car · WASD / left stick drive · Shift / L3 boost · Space / B brake'}
                     </span>
                   </div>
 

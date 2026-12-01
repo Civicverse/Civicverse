@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useGameStore } from '../store/gameStore';
+import { useGameStore, type CharacterConfig } from '../store/gameStore';
 import { useNavigate } from 'react-router-dom';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer';
@@ -19,9 +19,24 @@ import {
   Coins,
 } from 'lucide-react';
 import { useMultiplayerStore } from '../services/multiplayer';
-import { createCharacterMesh, createPlayerNametag } from '../lib/characterFactory';
-import { getUserBroadcastVideos } from '../services/mediaService';
+import { createPlayerNametag } from '../lib/characterFactory';
+import {
+  createFoyerCharacterInstance,
+  loadFoyerCharacterAsset,
+  type FoyerCharacterInstance
+} from '../lib/foyerCharacter';
+import { getRestoredUserBroadcastVideos } from '../services/mediaService';
 import { GRAPHICS_PRESETS, getGraphicsQuality, type GraphicsQuality } from '../lib/gameGraphics';
+import {
+  mergeGamepadInputs,
+  getGamepadMoveStick,
+  normalizeGamepadStick,
+  selectActiveGamepad,
+  getTouchControlsEnabled,
+  isPhoneOrTabletWithTouch,
+  TOUCH_CONTROLS_CHANGE_EVENT
+} from '../lib/gameControls';
+import { createFirstPersonArms, loadFoyerWeaponModels, type FoyerWeaponModel } from '../lib/foyerWeapons';
 import {
   buildDetailedCity,
   applyCityGraphicsQuality,
@@ -37,6 +52,18 @@ interface GodotFoyerProps {
 interface ChatBubble {
   sprite: THREE.Sprite;
   messageId: string;
+}
+
+interface TouchInputState {
+  moveX: number;
+  moveY: number;
+  lookDeltaX: number;
+  lookDeltaY: number;
+  aiming: boolean;
+  firing: boolean;
+  sprinting: boolean;
+  braking: boolean;
+  jumpQueued: boolean;
 }
 
 type LobbyLoadout = { cameraMode: '3RD' | '1ST'; weaponSlot: number; hudVisible: true };
@@ -56,6 +83,11 @@ function readLobbyLoadout(storageKey: string): LobbyLoadout {
   }
 }
 
+function getConnectedGamepadName(): string {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return '';
+  return selectActiveGamepad(navigator.getGamepads())?.id || '';
+}
+
 const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const user = useGameStore(state => state.user);
   const loadoutStorageKey = `civicverse:lobby-loadout:v1:${user?.civicId || user?.username || 'guest'}`;
@@ -71,11 +103,51 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const [cameraMode, setCameraMode] = useState<'3RD' | '1ST'>(savedLoadout.cameraMode);
   const [sceneErrorMessage, setSceneErrorMessage] = useState('');
   const [isPointerLocked, setIsPointerLocked] = useState(false);
+  const [isAimingHud, setIsAimingHud] = useState(false);
+  const [activeWeaponSlot, setActiveWeaponSlot] = useState(savedLoadout.weaponSlot);
+  const [isScopedWeapon, setIsScopedWeapon] = useState(savedLoadout.weaponSlot === 4 || savedLoadout.weaponSlot === 8);
+  const [gamepadName, setGamepadName] = useState(getConnectedGamepadName);
+  const [isTouchDevice] = useState(isPhoneOrTabletWithTouch);
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState(getTouchControlsEnabled);
+  const [performanceFps, setPerformanceFps] = useState(0);
+  const [renderScale, setRenderScale] = useState(1);
   const [aaMode, setAaMode] = useState<'off' | 'smaa'>(() => GRAPHICS_PRESETS[getGraphicsQuality()].antiAliasing ? 'smaa' : 'off');
   const [pixelCap, setPixelCap] = useState<number>(() => GRAPHICS_PRESETS[getGraphicsQuality()].maxPixelRatio);
   const pixelCapRef = useRef(pixelCap);
   const minPixelRatioRef = useRef(GRAPHICS_PRESETS[getGraphicsQuality()].minPixelRatio);
   const renderScaleRef = useRef(1);
+  const touchInputRef = useRef<TouchInputState>({
+    moveX: 0,
+    moveY: 0,
+    lookDeltaX: 0,
+    lookDeltaY: 0,
+    aiming: false,
+    firing: false,
+    sprinting: false,
+    braking: false,
+    jumpQueued: false
+  });
+  const touchStickPointerRef = useRef<{ pointerId: number; x: number; y: number; radius: number } | null>(null);
+  const touchLookPointerRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const syncTouchControlsSetting = () => setTouchControlsEnabled(getTouchControlsEnabled());
+    window.addEventListener(TOUCH_CONTROLS_CHANGE_EVENT, syncTouchControlsSetting);
+    return () => window.removeEventListener(TOUCH_CONTROLS_CHANGE_EVENT, syncTouchControlsSetting);
+  }, []);
+
+  useEffect(() => {
+    const syncGamepad = () => setGamepadName(getConnectedGamepadName());
+    window.addEventListener('gamepadconnected', syncGamepad);
+    window.addEventListener('gamepaddisconnected', syncGamepad);
+    const timer = window.setInterval(syncGamepad, 1000);
+    return () => {
+      window.removeEventListener('gamepadconnected', syncGamepad);
+      window.removeEventListener('gamepaddisconnected', syncGamepad);
+      window.clearInterval(timer);
+    };
+  }, []);
+  const [touchStickOffset, setTouchStickOffset] = useState({ x: 0, y: 0 });
 
   // Multiplayer state (20 per Lobby Instance)
   const [showTipModal, setShowTipModal] = useState(false);
@@ -201,7 +273,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     scene.background = new THREE.Color(0x0b1024);
     const initialQuality = getGraphicsQuality();
     const initialPreset = GRAPHICS_PRESETS[initialQuality];
-    scene.fog = new THREE.FogExp2(0x252c43, 0.00072);
+    const sceneFog = new THREE.FogExp2(0x252c43, initialPreset.fogDensity);
+    scene.fog = sceneFog;
 
     const camera = new THREE.PerspectiveCamera(
       70, 
@@ -214,6 +287,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const canvasElement = canvasRef.current;
     if (!canvasElement) throw new Error('Foyer canvas was not mounted.');
     canvasElement.id = 'cv-3d-engine-canvas';
+    canvasElement.tabIndex = 0;
     const renderer = new THREE.WebGLRenderer({ canvas: canvasElement, antialias: false, powerPreference: 'high-performance' });
     renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
     // Set pixel ratio high enough for crisp visuals but capped for performance
@@ -235,10 +309,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(containerRef.current.clientWidth, containerRef.current.clientHeight), 0.9, 0.4, 0.1);
-    bloomPass.threshold = 0.7;
+    bloomPass.threshold = 0.78;
     bloomPass.enabled = initialPreset.bloom;
-    bloomPass.strength = 0.2;
-    bloomPass.radius = 0.36;
+    bloomPass.strength = 0.16;
+    bloomPass.radius = 0.28;
     composer.addPass(bloomPass);
     // Use SMAA for superior AA with less blurring than FXAA
     const smaaPass = new SMAAPass(containerRef.current.clientWidth * renderer.getPixelRatio(), containerRef.current.clientHeight * renderer.getPixelRatio());
@@ -308,10 +382,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     moonLight.shadow.camera.far = 900;
     moonLight.shadow.camera.updateProjectionMatrix();
     scene.add(moonLight);
-    const lightning = new THREE.DirectionalLight(0xa9c8ff, 0);
-    lightning.position.set(-180, 260, 100);
-    scene.add(lightning);
-
     const cyanAmbient = new THREE.DirectionalLight(0x8dbaff, 1.15);
     cyanAmbient.position.set(180, 110, -120);
     scene.add(cyanAmbient);
@@ -331,6 +401,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       applyPixelCap(preset.maxPixelRatio);
       applyAAMode(preset.antiAliasing ? 'smaa' : 'off');
       bloomPass.enabled = preset.bloom;
+      sceneFog.density = preset.fogDensity;
       renderer.shadowMap.enabled = preset.shadows;
       moonLight.castShadow = preset.shadows;
       if (moonLight.shadow.map) {
@@ -434,7 +505,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
       // Inject Citizen Billboard Broadcasts from the Vault
       try {
-        const citizenVideos = getUserBroadcastVideos().filter(v => v.shareToBillboards && v.url);
+        const citizenVideos = (await getRestoredUserBroadcastVideos()).filter(v => v.shareToBillboards && v.url);
         const citizenStories: BillboardStory[] = citizenVideos.map(v => ({
           id: `citizen-billboard-${v.id}`,
           title: v.title || 'Citizen Broadcast',
@@ -469,21 +540,18 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const playerGroup = new THREE.Group();
     playerGroup.position.set(0, 0, 20);
 
-    const defaultCharacter = {
-      skinColor: '#e0ac69',
-      hairColor: '#4a3b2a',
-      shirtColor: '#00d9ff',
-      pantsColor: '#1a1a2e',
-      shoesColor: '#333333',
-      hairStyle: 'short' as const,
-      accessory: 'none' as const,
-      bodyType: 'athletic' as const
-    };
-
-    // Construct local player with their custom non-custodial decentralized avatar!
-    const localCharacterMesh = createCharacterMesh(user?.character || defaultCharacter);
+    const localCharacterMesh = new THREE.Group();
     localCharacterMesh.rotation.y = Math.PI;
     playerGroup.add(localCharacterMesh);
+    let localCharacter: FoyerCharacterInstance | null = null;
+    void loadFoyerCharacterAsset(user?.character?.outfit).then(asset => {
+      if (sceneDisposed) return;
+      localCharacter = createFoyerCharacterInstance(asset, user?.character);
+      localCharacterMesh.add(localCharacter.root);
+    }).catch(error => {
+      console.error('[GodotFoyer] Could not load the CC0 character model.', error);
+      showFallback('Could not load the Foyer character model.');
+    });
 
     // Floating nametag above local player
     const localNametag = createPlayerNametag(user?.username ? `${user.username} (You)` : 'Citizen (You)', '#00f3ff');
@@ -492,26 +560,31 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     scene.add(playerGroup);
 
     // Remote multiplayer player mesh tracking map
-    const remoteMeshes = new Map<string, {
+    type RemotePlayerVisual = {
       group: THREE.Group;
       mesh: THREE.Group;
       weapon: THREE.Group;
       muzzle: THREE.PointLight;
+      character: FoyerCharacterInstance | null;
       lastShotAt: number;
       nametag: THREE.Sprite;
       bubble?: THREE.Sprite;
       bubbleMessageId?: string;
-      characterRef: unknown;
+      characterRef: CharacterConfig | undefined;
       username: string;
       targetPos: THREE.Vector3;
       targetRotY: number;
       isMoving: boolean;
-      animTime: number;
-    }>();
+    };
+    const remoteMeshes = new Map<string, RemotePlayerVisual>();
     const localChatBubble: ChatBubble = { sprite: new THREE.Sprite(), messageId: '' };
     const remoteChatBubbles = new Map<string, ChatBubble>();
     const latestNearbyMessages = new Map<string, ReturnType<typeof useMultiplayerStore.getState>['chatHistory'][number]>();
     let lastNearbyMessageRefresh = 0;
+    const remoteWeaponGrip = new THREE.Vector3(0, -0.13, 0.08);
+    const fallbackWeaponGrip = new THREE.Vector3(0.045, -0.13, 0.16);
+    const weaponHandPosition = new THREE.Vector3();
+    const weaponGripOffset = new THREE.Vector3();
 
     const makeRemoteWeapon = () => {
       const weapon = new THREE.Group();
@@ -526,6 +599,36 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       muzzle.position.set(0, 0, -0.72); weapon.add(muzzle);
       weapon.position.set(0.4, 1.3, -0.4);
       return { weapon, muzzle };
+    };
+    const attachRemoteCharacter = (
+      playerId: string,
+      remote: RemotePlayerVisual,
+      characterConfig?: CharacterConfig
+    ) => {
+      void loadFoyerCharacterAsset(characterConfig?.outfit).then(asset => {
+        if (sceneDisposed || remoteMeshes.get(playerId) !== remote) return;
+        const character = createFoyerCharacterInstance(asset, characterConfig);
+        remote.character = character;
+        remote.mesh.add(character.root);
+      }).catch(error => {
+        console.error(`[GodotFoyer] Could not load character for player ${playerId}.`, error);
+      });
+    };
+    const syncWeaponToCharacter = (
+      weapon: THREE.Group,
+      character: FoyerCharacterInstance | null,
+      playerRoot: THREE.Group,
+      aimPitch = 0,
+      gripOffset = fallbackWeaponGrip
+    ) => {
+      if (!character) return;
+      const handPosition = character.weaponAnchor.getWorldPosition(weaponHandPosition);
+      playerRoot.worldToLocal(handPosition);
+      weapon.rotation.set(aimPitch, 0, 0);
+      weaponGripOffset.copy(gripOffset)
+        .multiply(weapon.scale)
+        .applyQuaternion(weapon.quaternion);
+      weapon.position.copy(handPosition).sub(weaponGripOffset);
     };
 
     const createChatBubble = (text: string) => {
@@ -589,13 +692,14 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     // 3. DETAILED 3D WEAPON RIFLE MODEL
     const weaponGroup = new THREE.Group();
-    
+    const fallbackWeapon = new THREE.Group();
+
     // Rifle Stock & Body
     const rifleBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.28, 1.2),
       new THREE.MeshStandardMaterial({ color: 0x252a30, metalness: 0.42, roughness: 0.62 })
     );
-    weaponGroup.add(rifleBody);
+    fallbackWeapon.add(rifleBody);
 
     // Glowing Plasma Magazine Core
     const magCore = new THREE.Mesh(
@@ -603,7 +707,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       new THREE.MeshStandardMaterial({ color: 0x343b40, roughness: 0.72, metalness: 0.18 })
     );
     magCore.position.set(0, -0.2, 0.1);
-    weaponGroup.add(magCore);
+    fallbackWeapon.add(magCore);
 
     // Scope Sight
     const scopeLens = new THREE.Mesh(
@@ -612,7 +716,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     );
     scopeLens.rotation.x = Math.PI / 2;
     scopeLens.position.set(0, 0.2, -0.1);
-    weaponGroup.add(scopeLens);
+    fallbackWeapon.add(scopeLens);
+    weaponGroup.add(fallbackWeapon);
 
     // Muzzle Flash Light
     const muzzleLight = new THREE.PointLight(0x00f3ff, 0, 15);
@@ -620,6 +725,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     weaponGroup.add(muzzleLight);
     const slotWeaponParts = new THREE.Group();
     weaponGroup.add(slotWeaponParts);
+    const weaponModelsBySlot = new Map<number, FoyerWeaponModel>();
+    let weaponMuzzleOffset = 0.9;
+    const firstPersonArms = createFirstPersonArms();
+    firstPersonArms.root.visible = false;
+    weaponGroup.add(firstPersonArms.root);
 
     // Attach weapon to player hands
     weaponGroup.position.set(0.4, 1.3, -0.4);
@@ -707,6 +817,29 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         )
       );
     };
+    const pedestrianCollisionRadius = 0.42;
+    const findNearestWalkablePosition = (originX: number, originZ: number) => {
+      if (canOccupy(originX, originZ, pedestrianCollisionRadius)) return { x: originX, z: originZ };
+      for (let ring = 0.5; ring <= 12; ring += 0.5) {
+        const samples = Math.max(16, Math.ceil((Math.PI * 2 * ring) / 0.5));
+        for (let sample = 0; sample < samples; sample += 1) {
+          const angle = (sample / samples) * Math.PI * 2;
+          const x = originX + Math.cos(angle) * ring;
+          const z = originZ + Math.sin(angle) * ring;
+          if (canOccupy(x, z, pedestrianCollisionRadius)) return { x, z };
+        }
+      }
+      return undefined;
+    };
+    const safeSpawn = findNearestWalkablePosition(playerGroup.position.x, playerGroup.position.z);
+    if (safeSpawn) {
+      if (safeSpawn.x !== playerGroup.position.x || safeSpawn.z !== playerGroup.position.z) {
+        playerGroup.position.set(safeSpawn.x, getGroundHeight(safeSpawn.x, safeSpawn.z), safeSpawn.z);
+        console.warn('[GodotFoyer] Player spawn was obstructed; moved to the nearest walkable point.');
+      }
+    } else {
+      console.error('[GodotFoyer] No walkable pedestrian spawn was found near the lobby entrance.');
+    }
 
     const onMouseMove = (e: MouseEvent) => {
       if (document.pointerLockElement === canvasElement) {
@@ -1003,6 +1136,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     const updateWeaponSlot = (newSlot: number, playSwapSound = true) => {
       activeSlotRef.current = newSlot;
+      setActiveWeaponSlot(newSlot);
+      setIsScopedWeapon(weaponModelsBySlot.get(newSlot)?.scoped ?? (newSlot === 4 || newSlot === 8));
       try {
         localStorage.setItem(loadoutStorageKey, JSON.stringify({
           cameraMode: cameraModeRef.current,
@@ -1015,32 +1150,69 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       const col = slotPlasmaColors[newSlot] || 0x00f3ff;
       try {
         slotWeaponParts.clear();
+        const weaponModel = weaponModelsBySlot.get(newSlot);
+        const isPistol = newSlot === 1 || newSlot === 5;
+        const weaponLength = weaponModel?.length ?? (
+          newSlot === 4 ? 1.05 :
+          newSlot === 8 ? 1.02 :
+          newSlot === 3 ? 0.92 :
+          newSlot === 7 ? 0.88 :
+          newSlot === 2 || newSlot === 6 ? 0.68 : 0.42
+        );
+        fallbackWeapon.visible = !weaponModel;
+        if (weaponModel) {
+          slotWeaponParts.add(weaponModel.model.clone(true));
+          weaponMuzzleOffset = weaponModel.muzzleOffset;
+        } else {
+          weaponMuzzleOffset = weaponLength * 0.48;
+          fallbackWeapon.scale.setScalar(weaponLength / 1.2);
+        }
+        firstPersonArms.right.position.copy(
+          weaponModel?.primaryGrip ?? new THREE.Vector3(0.045, -0.13, weaponLength * (isPistol ? 0.14 : 0.16))
+        );
+        firstPersonArms.left.position.copy(
+          weaponModel?.supportGrip ?? new THREE.Vector3(
+            isPistol ? -0.045 : -0.035,
+            -0.13,
+            weaponLength * (isPistol ? 0.1 : -0.14)
+          )
+        );
         const accent = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.15, metalness: 0.5, roughness: 0.25 });
         const dark = new THREE.MeshStandardMaterial({ color: 0x111923, metalness: 0.75, roughness: 0.32 });
         const addPart = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotX = 0) => {
           const part = new THREE.Mesh(geometry, material); part.position.set(x, y, z); part.rotation.x = rotX; slotWeaponParts.add(part); return part;
         };
-        if (newSlot === 2) { [-0.045, 0.045].forEach(x => addPart(new THREE.CylinderGeometry(0.024, 0.032, 0.7, 10), dark, x, 0.02, -0.72, Math.PI / 2)); addPart(new THREE.BoxGeometry(0.24, 0.22, 0.25), accent, 0, -0.18, 0.26); }
-        if (newSlot === 3) { addPart(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 12), dark, 0, 0.11, -0.58, Math.PI / 2); addPart(new THREE.TorusGeometry(0.11, 0.025, 8, 20), accent, 0, 0.11, -0.95, Math.PI / 2); }
-        if (newSlot === 4) { addPart(new THREE.CylinderGeometry(0.018, 0.025, 0.9, 8), dark, 0, 0.01, -0.75, Math.PI / 2); addPart(new THREE.CylinderGeometry(0.035, 0.035, 0.34, 10), accent, 0, 0.21, -0.08, Math.PI / 2); }
-        if (newSlot === 5) { const orb = addPart(new THREE.SphereGeometry(0.16, 16, 12), accent, 0, -0.1, -0.42); orb.scale.set(0.78, 0.78, 1.25); }
-        if (newSlot === 6) { [-1, 1].forEach(side => { const coil = addPart(new THREE.TorusGeometry(0.07, 0.018, 6, 16), accent, side * 0.1, 0, -0.66, Math.PI / 2); coil.scale.set(1, 1, 1.5); }); }
-        if (newSlot === 7) { addPart(new THREE.BoxGeometry(0.09, 0.08, 0.36), accent, 0, 0.11, -0.32); }
-        if (newSlot === 8) { addPart(new THREE.CylinderGeometry(0.15, 0.15, 0.24, 12), dark, 0, -0.17, 0.12, Math.PI / 2); addPart(new THREE.SphereGeometry(0.085, 12, 8), accent, 0, -0.17, 0.12); }
-        if (magCore && magCore.material) {
+        if (!weaponModel && newSlot === 2) { [-0.045, 0.045].forEach(x => addPart(new THREE.CylinderGeometry(0.024, 0.032, 0.7, 10), dark, x, 0.02, -0.72, Math.PI / 2)); addPart(new THREE.BoxGeometry(0.24, 0.22, 0.25), accent, 0, -0.18, 0.26); }
+        if (!weaponModel && newSlot === 3) { addPart(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 12), dark, 0, 0.11, -0.58, Math.PI / 2); addPart(new THREE.TorusGeometry(0.11, 0.025, 8, 20), accent, 0, 0.11, -0.95, Math.PI / 2); }
+        if (!weaponModel && newSlot === 4) { addPart(new THREE.CylinderGeometry(0.018, 0.025, 0.9, 8), dark, 0, 0.01, -0.75, Math.PI / 2); addPart(new THREE.CylinderGeometry(0.035, 0.035, 0.34, 10), accent, 0, 0.21, -0.08, Math.PI / 2); }
+        if (!weaponModel && newSlot === 5) { const orb = addPart(new THREE.SphereGeometry(0.16, 16, 12), accent, 0, -0.1, -0.42); orb.scale.set(0.78, 0.78, 1.25); }
+        if (!weaponModel && newSlot === 6) { [-1, 1].forEach(side => { const coil = addPart(new THREE.TorusGeometry(0.07, 0.018, 6, 16), accent, side * 0.1, 0, -0.66, Math.PI / 2); coil.scale.set(1, 1, 1.5); }); }
+        if (!weaponModel && newSlot === 7) { addPart(new THREE.BoxGeometry(0.09, 0.08, 0.36), accent, 0, 0.11, -0.32); }
+        if (!weaponModel && newSlot === 8) { addPart(new THREE.CylinderGeometry(0.15, 0.15, 0.24, 12), dark, 0, -0.17, 0.12, Math.PI / 2); addPart(new THREE.SphereGeometry(0.085, 12, 8), accent, 0, -0.17, 0.12); }
+        if (!weaponModel && magCore && magCore.material) {
           (magCore.material as THREE.MeshStandardMaterial).color.setHex(col);
           (magCore.material as THREE.MeshStandardMaterial).emissive.setHex(col);
         }
         if (muzzleLight) {
           muzzleLight.color.setHex(col);
+          muzzleLight.position.z = -weaponMuzzleOffset;
         }
-        rifleBody.scale.set(newSlot === 2 ? 1.45 : newSlot === 4 ? 0.86 : 1, 1, newSlot === 3 || newSlot === 8 ? 1.32 : 1);
-        scopeLens.visible = newSlot === 1 || newSlot === 4 || newSlot === 5;
-        magCore.scale.set(newSlot === 2 || newSlot === 8 ? 1.45 : 1, newSlot === 7 ? 0.72 : 1, newSlot === 3 ? 1.65 : 1);
-        magCore.material && ((magCore.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.75);
+        if (!weaponModel) {
+          rifleBody.scale.set(newSlot === 2 ? 1.45 : newSlot === 4 ? 0.86 : 1, 1, newSlot === 3 || newSlot === 8 ? 1.32 : 1);
+          scopeLens.visible = newSlot === 1 || newSlot === 4 || newSlot === 5;
+          magCore.scale.set(newSlot === 2 || newSlot === 8 ? 1.45 : 1, newSlot === 7 ? 0.72 : 1, newSlot === 3 ? 1.65 : 1);
+          magCore.material && ((magCore.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.75);
+        }
       } catch (e) {}
     };
     updateWeaponSlot(activeSlotRef.current, false);
+    void loadFoyerWeaponModels().then(models => {
+      if (sceneDisposed) return;
+      models.forEach(model => weaponModelsBySlot.set(model.slot, model));
+      updateWeaponSlot(activeSlotRef.current, false);
+    }).catch(error => {
+      console.error('[GodotFoyer] Could not load the licensed weapon models; using the local fallback.', error);
+    });
 
     // ========================================================
     // STRICT CANVAS-ONLY INTERACTION & POINTER LOCK ISOLATION
@@ -1062,7 +1234,45 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       }
       return undefined;
     };
+    const fireWeaponAt = (aimPointer: THREE.Vector2) => {
+      const now = performance.now();
+      const slot = activeSlotRef.current;
+      if (now - lastShotAt < (fireIntervals[slot] || 250)) return;
+      lastShotAt = now;
+      weaponRecoil = Math.max(weaponRecoil, slot === 3 || slot === 8 ? 0.34 : slot === 2 || slot === 5 ? 0.24 : 0.14);
+      localCharacter?.playShoot();
+      muzzleLight.intensity = 110;
+      playLaserSound(slot);
+
+      playerRaycaster.setFromCamera(aimPointer, camera);
+      const shotHits = playerRaycaster.intersectObjects(Array.from(remoteMeshes.values(), remote => remote.group), true);
+      let hitObject: THREE.Object3D | null = shotHits[0]?.object || null;
+      while (hitObject && !hitObject.userData.playerId) hitObject = hitObject.parent;
+      const targetId = hitObject?.userData.playerId ? String(hitObject.userData.playerId) : undefined;
+      if (targetId) {
+        const target = useMultiplayerStore.getState().players.get(targetId);
+        if (target?.isAlive && target.health <= ({ 1: 24, 2: 48, 3: 62, 4: 78, 5: 34, 6: 16, 7: 12, 8: 52 }[slot] || 20)) {
+          const current = useGameStore.getState().user;
+          if (current) useGameStore.getState().updateUser({ stats: { kills: (current.stats?.kills || 0) + 1 } });
+        }
+      }
+      const range = slot === 4 ? 130 : slot === 2 ? 24 : 70;
+      const beamEnd = shotHits[0]?.point || camera.position.clone().add(playerRaycaster.ray.direction.clone().multiplyScalar(range));
+      weaponGroup.updateMatrixWorld(true);
+      const muzzlePosition = weaponGroup.localToWorld(new THREE.Vector3(0, 0, -weaponMuzzleOffset));
+      const shotEnd = beamEnd.clone();
+      spawnShotEffect(muzzlePosition, shotEnd, slot, shotHits.length > 0);
+      useMultiplayerStore.getState().fireWeapon(slot, targetId, {
+        origin: { x: muzzlePosition.x, y: muzzlePosition.y, z: muzzlePosition.z },
+        end: { x: shotEnd.x, y: shotEnd.y, z: shotEnd.z }, impact: shotHits.length > 0
+      });
+
+      window.setTimeout(() => {
+        muzzleLight.intensity = 0;
+      }, 70);
+    };
     const onCanvasMouseDown = (e: MouseEvent) => {
+      canvasElement.focus({ preventScroll: true });
       const bounds = canvasElement.getBoundingClientRect();
       const aimPointer = document.pointerLockElement === canvasElement
         ? new THREE.Vector2(0, 0)
@@ -1103,44 +1313,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       }
 
       // Firing on the first canvas click avoids a dead click just to acquire pointer lock.
-      if (e.button === 0) {
-        const now = performance.now();
-        const slot = activeSlotRef.current;
-        if (now - lastShotAt < (fireIntervals[slot] || 250)) return;
-        lastShotAt = now;
-        weaponRecoil = slot === 3 || slot === 8 ? 0.34 : slot === 2 || slot === 5 ? 0.24 : 0.14;
-        muzzleLight.intensity = 110;
-        weaponGroup.position.z = slot === 2 || slot === 3 ? -0.1 : -0.22;
-        weaponGroup.rotation.x = slot === 2 || slot === 3 ? -0.2 : -0.12;
-        playLaserSound(slot);
-
-        playerRaycaster.setFromCamera(aimPointer, camera);
-        const shotHits = playerRaycaster.intersectObjects(Array.from(remoteMeshes.values(), remote => remote.group), true);
-        let hitObject: THREE.Object3D | null = shotHits[0]?.object || null;
-        while (hitObject && !hitObject.userData.playerId) hitObject = hitObject.parent;
-        const targetId = hitObject?.userData.playerId ? String(hitObject.userData.playerId) : undefined;
-        if (targetId) {
-          const target = useMultiplayerStore.getState().players.get(targetId);
-          if (target?.isAlive && target.health <= ({ 1: 24, 2: 48, 3: 62, 4: 78, 5: 34, 6: 16, 7: 12, 8: 52 }[slot] || 20)) {
-            const current = useGameStore.getState().user;
-            if (current) useGameStore.getState().updateUser({ stats: { kills: (current.stats?.kills || 0) + 1 } });
-          }
-        }
-        const range = slot === 4 ? 130 : slot === 2 ? 24 : 70;
-        const beamEnd = shotHits[0]?.point || camera.position.clone().add(playerRaycaster.ray.direction.clone().multiplyScalar(range));
-        weaponGroup.updateMatrixWorld(true);
-        const muzzlePosition = weaponGroup.localToWorld(new THREE.Vector3(0, 0, -0.9));
-        const shotEnd = beamEnd.clone();
-        spawnShotEffect(muzzlePosition, shotEnd, slot, shotHits.length > 0);
-        useMultiplayerStore.getState().fireWeapon(slot, targetId, {
-          origin: { x: muzzlePosition.x, y: muzzlePosition.y, z: muzzlePosition.z },
-          end: { x: shotEnd.x, y: shotEnd.y, z: shotEnd.z }, impact: shotHits.length > 0
-        });
-
-        setTimeout(() => {
-          muzzleLight.intensity = 0;
-        }, 70);
-      }
+      if (e.button === 0) fireWeaponAt(aimPointer);
 
       // Right Click: Hold to Walk Forward
       if (e.button === 2) {
@@ -1163,6 +1336,17 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const onWindowBlur = () => {
       isRightMouseDown = false;
       Object.keys(keys).forEach(k => { keys[k] = false; });
+      touchInputRef.current = {
+        moveX: 0,
+        moveY: 0,
+        lookDeltaX: 0,
+        lookDeltaY: 0,
+        aiming: false,
+        firing: false,
+        sprinting: false,
+        braking: false,
+        jumpQueued: false
+      };
     };
 
     // Scroll Wheel: Swap Weapons inside 3D viewport canvas or when locked
@@ -1202,18 +1386,108 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const clock = new THREE.Clock();
     let frameId: number;
     let lastMoveBroadcast = 0;
-    let nextLightningAt = 7 + Math.random() * 12;
-    let lightningOffAt = 0;
     let fpsSampleStart = 0;
     let fpsSampleFrames = 0;
     let lastResolutionChange = 0;
+    let lastFrameTime = 0;
+    let lastAimingHud = false;
+    let aimBlend = 0;
+    let previousGamepadButtons: boolean[] = [];
+    const targetFrameDuration = 1000 / 60;
+    const moveDir = new THREE.Vector3();
+    const desiredVelocity = new THREE.Vector3();
+    const vehicleForward = new THREE.Vector3(0, 0, -1);
+    const cockpitOffset = new THREE.Vector3();
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const movementRotation = new THREE.Quaternion();
+    const cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const centerAim = new THREE.Vector2(0, 0);
     renderScaleRef.current = renderer.getPixelRatio();
 
-    const animate = () => {
+    const animate = (timestamp = performance.now()) => {
       frameId = requestAnimationFrame(animate);
+      if (timestamp - lastFrameTime < targetFrameDuration - 0.25) return;
+      lastFrameTime = timestamp;
       try {
         const delta = clock.getDelta();
         const elapsed = clock.getElapsedTime();
+        const gamepad = typeof navigator.getGamepads === 'function'
+          ? mergeGamepadInputs(navigator.getGamepads())
+          : undefined;
+        const leftStick = getGamepadMoveStick(gamepad);
+        const rightStick = normalizeGamepadStick(gamepad?.axes[2], gamepad?.axes[3], 0.12);
+        const gamepadButton = (index: number) => gamepad?.buttons[index];
+        const isGamepadButtonDown = (index: number) => {
+          const button = gamepadButton(index);
+          return Boolean(button?.pressed || (button?.value || 0) > 0.45);
+        };
+        const gamepadButtonJustPressed = (index: number) =>
+          isGamepadButtonDown(index) && !previousGamepadButtons[index];
+        const touchInput = touchInputRef.current;
+        const gamepadAim = (gamepadButton(6)?.value || 0) > 0.25;
+        const gamepadFire = (gamepadButton(7)?.value || 0) > 0.25;
+        const isAiming = touchInput.aiming || gamepadAim;
+        const isFiring = touchInput.firing || gamepadFire;
+        const isScopedAiming = cameraModeRef.current === '1ST' &&
+          isAiming && (activeSlotRef.current === 4 || activeSlotRef.current === 8);
+        aimBlend = THREE.MathUtils.lerp(aimBlend, isAiming ? 1 : 0, Math.min(1, 12 * delta));
+
+        if (touchInput.lookDeltaX !== 0 || touchInput.lookDeltaY !== 0) {
+          yaw -= touchInput.lookDeltaX * 0.0022;
+          const pitchDirection = cameraModeRef.current === '3RD' ? 1 : -1;
+          pitch += touchInput.lookDeltaY * 0.0022 * pitchDirection;
+          pitch = Math.max(-1.48, Math.min(1.48, pitch));
+          touchInput.lookDeltaX = 0;
+          touchInput.lookDeltaY = 0;
+        }
+        if (rightStick.x !== 0 || rightStick.y !== 0) {
+          yaw -= rightStick.x * 2.6 * delta;
+          const pitchDirection = cameraModeRef.current === '3RD' ? 1 : -1;
+          pitch += rightStick.y * 2.2 * delta * pitchDirection;
+          pitch = Math.max(-1.48, Math.min(1.48, pitch));
+        }
+
+        if (isAiming !== lastAimingHud) {
+          lastAimingHud = isAiming;
+          setIsAimingHud(isAiming);
+        }
+        const targetFov = isAiming
+          ? cameraModeRef.current === '1ST' && (activeSlotRef.current === 4 || activeSlotRef.current === 8) ? 14 : 44
+          : 70;
+        const nextFov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, 9 * delta));
+        if (Math.abs(nextFov - camera.fov) > 0.01) {
+          camera.fov = nextFov;
+          camera.updateProjectionMatrix();
+        }
+
+        if (touchInput.jumpQueued || gamepadButtonJustPressed(0)) {
+          if (!activeVehicle && !isJumping) {
+            isJumping = true;
+            jumpVelocity = 8.5;
+          }
+          touchInput.jumpQueued = false;
+        }
+        if (gamepadButtonJustPressed(2)) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }));
+        }
+        if (gamepadButtonJustPressed(3)) {
+          const next = cameraModeRef.current === '3RD' ? '1ST' : '3RD';
+          cameraModeRef.current = next;
+          setCameraMode(next);
+        }
+        if (gamepadButtonJustPressed(4)) {
+          updateWeaponSlot(activeSlotRef.current === 1 ? 8 : activeSlotRef.current - 1);
+        } else if (gamepadButtonJustPressed(5)) {
+          updateWeaponSlot(activeSlotRef.current === 8 ? 1 : activeSlotRef.current + 1);
+        }
+        if (gamepadButtonJustPressed(11)) {
+          pitch = 0;
+        }
+        if (gamepadButtonJustPressed(9)) {
+          window.dispatchEvent(new CustomEvent('civicverse:toggle-controls'));
+        }
+        previousGamepadButtons = gamepad?.buttons.map(button => Boolean(button.pressed || button.value > 0.45)) || [];
+
         for (let index = activeShotEffects.length - 1; index >= 0; index -= 1) {
           const effect = activeShotEffects[index];
           if (!effect.active) continue;
@@ -1245,21 +1519,23 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           }
         }
         fpsSampleFrames += 1;
-        if (elapsed - fpsSampleStart >= 2) {
+        if (elapsed - fpsSampleStart >= 1) {
           const sampleDuration = elapsed - fpsSampleStart;
           const measuredFps = fpsSampleFrames / sampleDuration;
           const maximumScale = Math.min(window.devicePixelRatio, pixelCapRef.current);
           const minimumScale = Math.min(maximumScale, minPixelRatioRef.current);
           const currentScale = renderScaleRef.current;
           let nextScale = currentScale;
-          if (measuredFps < 56 && currentScale > minimumScale) {
-            nextScale = Math.max(minimumScale, currentScale - 0.125);
+          setPerformanceFps(Math.round(measuredFps));
+          if (measuredFps < 57 && currentScale > minimumScale) {
+            nextScale = Math.max(minimumScale, currentScale - 0.1);
           } else if (measuredFps >= 59 && elapsed - lastResolutionChange >= 8) {
-            nextScale = Math.min(maximumScale, currentScale + 0.125);
+            nextScale = Math.min(maximumScale, currentScale + 0.05);
           }
 
           if (nextScale !== currentScale) {
             renderScaleRef.current = nextScale;
+            setRenderScale(nextScale);
             lastResolutionChange = elapsed;
             const width = containerRef.current!.clientWidth;
             const height = containerRef.current!.clientHeight;
@@ -1274,27 +1550,28 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           fpsSampleFrames = 0;
         }
         updateCityAnimation(cityAnimationHandles, elapsed, playerGroup.position, delta);
-        if (elapsed >= nextLightningAt) {
-          lightning.intensity = 2.8;
-          lightningOffAt = elapsed + 0.12;
-          nextLightningAt = elapsed + 12 + Math.random() * 18;
-        }
-        if (lightning.intensity > 0 && elapsed >= lightningOffAt) lightning.intensity = 0;
         // 2. Pedestrian movement and vehicle controls
-        const moveDir = new THREE.Vector3();
-        const forwardPressed = keys['KeyW'] || keys['ArrowUp'];
-        const reversePressed = keys['KeyS'] || keys['ArrowDown'];
-        if (forwardPressed || isRightMouseDown) moveDir.z -= 1;
-        if (reversePressed) moveDir.z += 1;
-        if (keys['KeyA'] || keys['ArrowLeft']) moveDir.x -= 1;
-        if (keys['KeyD'] || keys['ArrowRight']) moveDir.x += 1;
+        const moveX = THREE.MathUtils.clamp(
+          Number(keys['KeyD'] || keys['ArrowRight']) - Number(keys['KeyA'] || keys['ArrowLeft']) +
+            touchInput.moveX + leftStick.x,
+          -1,
+          1
+        );
+        const moveY = THREE.MathUtils.clamp(
+          Number(keys['KeyS'] || keys['ArrowDown']) - Number(keys['KeyW'] || keys['ArrowUp']) +
+            touchInput.moveY + leftStick.y,
+          -1,
+          1
+        );
+        moveDir.set(moveX, 0, THREE.MathUtils.clamp(moveY - Number(isRightMouseDown && !activeVehicle), -1, 1));
+        const forwardPressed = moveY < -0.15;
+        const reversePressed = moveY > 0.15;
         let isMoving = moveDir.length() > 0;
 
         if (activeVehicle) {
-          const steering = Number(keys['KeyA'] || keys['ArrowLeft']) -
-            Number(keys['KeyD'] || keys['ArrowRight']);
-          const handbrake = keys['Space'];
-          const boosting = keys['ShiftLeft'] || keys['ShiftRight'];
+          const steering = -moveX;
+          const handbrake = keys['Space'] || touchInput.braking || isGamepadButtonDown(1);
+          const boosting = keys['ShiftLeft'] || keys['ShiftRight'] || touchInput.sprinting || isGamepadButtonDown(10);
           const damagedSpeedFactor = 1 - activeVehicle.damage * 0.0035;
           const maxSpeed = activeVehicle.maxSpeed * damagedSpeedFactor * (boosting ? 1.18 : 1);
           if (steering !== 0 && Math.abs(vehicleSpeed) > 0.05) {
@@ -1323,10 +1600,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           }
           if (handbrake) vehicleSpeed *= Math.exp(-8 * delta);
 
-          const forward = new THREE.Vector3(0, 0, -1)
-            .applyAxisAngle(new THREE.Vector3(0, 1, 0), activeVehicle.group.rotation.y);
-          const nextX = activeVehicle.group.position.x + forward.x * vehicleSpeed * delta;
-          const nextZ = activeVehicle.group.position.z + forward.z * vehicleSpeed * delta;
+          vehicleForward.set(0, 0, -1).applyAxisAngle(worldUp, activeVehicle.group.rotation.y);
+          const nextX = activeVehicle.group.position.x + vehicleForward.x * vehicleSpeed * delta;
+          const nextZ = activeVehicle.group.position.z + vehicleForward.z * vehicleSpeed * delta;
           if (canOccupy(nextX, nextZ, activeVehicle.collisionRadius, activeVehicle)) {
             const wheelRadius = activeVehicle.wheelRadius;
             activeVehicle.group.position.set(
@@ -1351,29 +1627,68 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           velocity.set(0, 0, 0);
           isMoving = Math.abs(vehicleSpeed) > 0.2;
         } else {
-          const isRunning = keys['ShiftLeft'] || keys['ShiftRight'];
+          const isRunning = keys['ShiftLeft'] || keys['ShiftRight'] || touchInput.sprinting || isGamepadButtonDown(10);
           const targetSpeed = isRunning ? 14 : 8;
-          const desired = new THREE.Vector3(0, 0, 0);
+          desiredVelocity.set(0, 0, 0);
           if (moveDir.length() > 0) {
             moveDir.normalize();
-            const rotQuaternion = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-            moveDir.applyQuaternion(rotQuaternion);
-            desired.copy(moveDir).multiplyScalar(targetSpeed);
+            movementRotation.setFromAxisAngle(worldUp, yaw);
+            moveDir.applyQuaternion(movementRotation);
+            desiredVelocity.copy(moveDir).multiplyScalar(targetSpeed);
           }
-          velocity.lerp(desired, Math.min(1, 10 * delta));
+          velocity.lerp(desiredVelocity, Math.min(1, 10 * delta));
 
           if (isJumping) {
             playerGroup.position.y += jumpVelocity * delta;
             jumpVelocity -= 22 * delta;
           }
 
+          const currentX = playerGroup.position.x;
+          const currentZ = playerGroup.position.z;
+          const intendedX = desiredVelocity.x * delta;
+          const intendedZ = desiredVelocity.z * delta;
           const nextX = playerGroup.position.x + velocity.x * delta;
           const nextZ = playerGroup.position.z + velocity.z * delta;
-          if (canOccupy(nextX, nextZ, 0.8)) {
+          if (canOccupy(nextX, nextZ, pedestrianCollisionRadius)) {
             playerGroup.position.x = nextX;
             playerGroup.position.z = nextZ;
           } else {
-            velocity.set(0, 0, 0);
+            if (canOccupy(nextX, playerGroup.position.z, pedestrianCollisionRadius)) {
+              playerGroup.position.x = nextX;
+            } else {
+              velocity.x = 0;
+            }
+            if (canOccupy(playerGroup.position.x, nextZ, pedestrianCollisionRadius)) {
+              playerGroup.position.z = nextZ;
+            } else {
+              velocity.z = 0;
+            }
+            if (
+              Math.abs(playerGroup.position.x - currentX) < 0.0001 &&
+              Math.abs(playerGroup.position.z - currentZ) < 0.0001 &&
+              Math.hypot(intendedX, intendedZ) > 0
+            ) {
+              const heading = Math.atan2(intendedZ, intendedX);
+              const stepLength = Math.hypot(intendedX, intendedZ);
+              for (const offset of [-Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2]) {
+                const candidateX = currentX + Math.cos(heading + offset) * stepLength;
+                const candidateZ = currentZ + Math.sin(heading + offset) * stepLength;
+                if (canOccupy(candidateX, candidateZ, pedestrianCollisionRadius)) {
+                  playerGroup.position.x = candidateX;
+                  playerGroup.position.z = candidateZ;
+                  velocity.set((candidateX - currentX) / delta, 0, (candidateZ - currentZ) / delta);
+                  break;
+                }
+              }
+            }
+            if (!canOccupy(playerGroup.position.x, playerGroup.position.z, pedestrianCollisionRadius)) {
+              const recovery = findNearestWalkablePosition(playerGroup.position.x, playerGroup.position.z);
+              if (recovery) {
+                playerGroup.position.x = recovery.x;
+                playerGroup.position.z = recovery.z;
+                velocity.set(0, 0, 0);
+              }
+            }
           }
 
           const groundHeight = getGroundHeight(playerGroup.position.x, playerGroup.position.z);
@@ -1385,22 +1700,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           isMoving = velocity.lengthSq() > 0.16;
         }
 
-        // Local player gait animation on custom decentralized avatar
-        const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
-        const gaitRate = horizontalSpeed > 10 ? 13 : 9;
-        const gaitPhase = elapsed * gaitRate;
-        const targetMeshY = isMoving ? Math.max(0, Math.sin(gaitPhase * 2)) * 0.025 : Math.sin(elapsed * 2) * 0.006;
-        localCharacterMesh.position.y = THREE.MathUtils.lerp(localCharacterMesh.position.y, targetMeshY, 0.1);
-        const localLimbs = localCharacterMesh.userData.gaitLimbs;
-        if (localLimbs) {
-          const runSwing = isMoving ? Math.sin(gaitPhase) * 0.62 : 0;
-          localLimbs.leftLeg.rotation.x = THREE.MathUtils.lerp(localLimbs.leftLeg.rotation.x, runSwing, 0.25);
-          localLimbs.rightLeg.rotation.x = THREE.MathUtils.lerp(localLimbs.rightLeg.rotation.x, -runSwing, 0.25);
-          localLimbs.leftKnee.rotation.x = THREE.MathUtils.lerp(localLimbs.leftKnee.rotation.x, isMoving ? Math.max(0, -Math.sin(gaitPhase)) * 0.62 : 0, 0.25);
-          localLimbs.rightKnee.rotation.x = THREE.MathUtils.lerp(localLimbs.rightKnee.rotation.x, isMoving ? Math.max(0, Math.sin(gaitPhase)) * 0.62 : 0, 0.25);
-          localLimbs.leftArm.rotation.x = THREE.MathUtils.lerp(localLimbs.leftArm.rotation.x, -runSwing * 0.55, 0.25);
-          localLimbs.rightArm.rotation.x = THREE.MathUtils.lerp(localLimbs.rightArm.rotation.x, runSwing * 0.2 - 0.08, 0.25);
-        }
+        localCharacter?.setMoving(isMoving);
+        localCharacter?.update(delta);
 
         // Hide local character mesh & nametag in 1st person mode so it doesn't block camera
         const isFirstPerson = cameraModeRef.current === '1ST';
@@ -1455,7 +1756,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           if (!remoteObj) {
             const grp = new THREE.Group();
             grp.userData.playerId = pId;
-            const m = createCharacterMesh(p.character || defaultCharacter);
+            const m = new THREE.Group();
             m.rotation.y = Math.PI;
             grp.add(m);
             const remoteWeaponParts = makeRemoteWeapon();
@@ -1473,24 +1774,23 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               mesh: m,
               weapon: remoteWeaponParts.weapon,
               muzzle: remoteWeaponParts.muzzle,
+              character: null,
               lastShotAt: 0,
               nametag: tag,
               characterRef: p.character,
               username: p.username,
               targetPos: new THREE.Vector3(p.position.x, p.position.y, p.position.z),
               targetRotY: p.rotation.y,
-              isMoving: !!p.isMoving,
-              animTime: 0
+              isMoving: !!p.isMoving
             };
             remoteMeshes.set(pId, remoteObj);
+            attachRemoteCharacter(pId, remoteObj, p.character);
           } else {
             if (remoteObj.characterRef !== p.character) {
-              remoteObj.group.remove(remoteObj.mesh);
-              const newM = createCharacterMesh(p.character || defaultCharacter);
-              newM.rotation.y = Math.PI;
-              remoteObj.group.add(newM);
-              remoteObj.mesh = newM;
+              remoteObj.character?.dispose();
+              remoteObj.character = null;
               remoteObj.characterRef = p.character;
+              attachRemoteCharacter(pId, remoteObj, p.character);
             }
 
             if (remoteObj.username !== p.username) {
@@ -1515,6 +1815,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             remoteObj.weapon.scale.set(p.weaponSlot === 2 ? 1.28 : p.weaponSlot === 4 ? 0.88 : 1, 1, p.weaponSlot === 3 || p.weaponSlot === 8 ? 1.28 : 1);
             if (p.weaponShot && p.weaponShot.firedAt !== remoteObj.lastShotAt && Date.now() - p.weaponShot.firedAt < 1000) {
               remoteObj.lastShotAt = p.weaponShot.firedAt;
+              remoteObj.character?.playShoot();
               remoteObj.muzzle.intensity = 16;
               const firingMuzzle = remoteObj.muzzle;
               const shotOrigin = new THREE.Vector3(p.weaponShot.origin.x, p.weaponShot.origin.y, p.weaponShot.origin.z);
@@ -1524,6 +1825,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               window.setTimeout(() => { firingMuzzle.intensity = 0; }, 110);
             } else if (p.weaponFiredAt && p.weaponFiredAt !== remoteObj.lastShotAt && Date.now() - p.weaponFiredAt < 500) {
               remoteObj.lastShotAt = p.weaponFiredAt;
+              remoteObj.character?.playShoot();
               remoteObj.muzzle.intensity = 12;
               const firingMuzzle = remoteObj.muzzle;
               window.setTimeout(() => { firingMuzzle.intensity = 0; }, 100);
@@ -1531,31 +1833,20 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
             remoteObj.group.position.lerp(remoteObj.targetPos, Math.min(1, 20 * delta));
             remoteObj.group.rotation.y = THREE.MathUtils.lerp(remoteObj.group.rotation.y, remoteObj.targetRotY, Math.min(1, 18 * delta));
-
-            if (remoteObj.isMoving) {
-              remoteObj.animTime += delta * 11;
-              remoteObj.group.position.y = remoteObj.targetPos.y + Math.max(0, Math.sin(remoteObj.animTime * 2)) * 0.025;
-              const limbs = remoteObj.mesh.userData.gaitLimbs;
-              if (limbs) {
-                const stride = Math.sin(remoteObj.animTime) * 0.62;
-                limbs.leftLeg.rotation.x = stride;
-                limbs.rightLeg.rotation.x = -stride;
-                limbs.leftKnee.rotation.x = Math.max(0, -Math.sin(remoteObj.animTime)) * 0.62;
-                limbs.rightKnee.rotation.x = Math.max(0, Math.sin(remoteObj.animTime)) * 0.62;
-                limbs.leftArm.rotation.x = -stride * 0.55;
-                limbs.rightArm.rotation.x = stride * 0.2 - 0.08;
-              }
+            remoteObj.group.position.y = THREE.MathUtils.lerp(remoteObj.group.position.y, remoteObj.targetPos.y, 0.1);
+            remoteObj.character?.setMoving(remoteObj.isMoving);
+            remoteObj.character?.update(delta);
+            if (remoteObj.character?.style === 'robot') {
+              syncWeaponToCharacter(
+                remoteObj.weapon,
+                remoteObj.character,
+                remoteObj.group,
+                0,
+                remoteWeaponGrip
+              );
             } else {
-              remoteObj.group.position.y = THREE.MathUtils.lerp(remoteObj.group.position.y, remoteObj.targetPos.y, 0.1);
-              const limbs = remoteObj.mesh.userData.gaitLimbs;
-              if (limbs) {
-                limbs.leftLeg.rotation.x = THREE.MathUtils.lerp(limbs.leftLeg.rotation.x, 0, 0.15);
-                limbs.rightLeg.rotation.x = THREE.MathUtils.lerp(limbs.rightLeg.rotation.x, 0, 0.15);
-                limbs.leftKnee.rotation.x = THREE.MathUtils.lerp(limbs.leftKnee.rotation.x, 0, 0.15);
-                limbs.rightKnee.rotation.x = THREE.MathUtils.lerp(limbs.rightKnee.rotation.x, 0, 0.15);
-                limbs.leftArm.rotation.x = THREE.MathUtils.lerp(limbs.leftArm.rotation.x, 0, 0.15);
-                limbs.rightArm.rotation.x = THREE.MathUtils.lerp(limbs.rightArm.rotation.x, 0, 0.15);
-              }
+              remoteObj.weapon.position.set(0.4, 1.3, -0.4);
+              remoteObj.weapon.rotation.set(0, 0, 0);
             }
           }
         });
@@ -1578,6 +1869,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           if (!activeRemoteIds.has(pId)) {
             disposeChatBubble(remoteChatBubbles.get(pId));
             remoteChatBubbles.delete(pId);
+            remoteObj.character?.dispose();
             scene.remove(remoteObj.group);
             remoteMeshes.delete(pId);
           }
@@ -1604,28 +1896,45 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
         // 3. CAMERA MODES & 360° PITCH/YAW POSITIONING
         if (cameraModeRef.current === '1ST') {
-          const cockpitOffset = activeVehicle
-            ? new THREE.Vector3(0, 0, activeVehicle.cockpitOffsetZ)
-              .applyAxisAngle(new THREE.Vector3(0, 1, 0), activeVehicle.group.rotation.y)
-            : new THREE.Vector3();
+          if (activeVehicle) {
+            cockpitOffset.set(0, 0, activeVehicle.cockpitOffsetZ)
+              .applyAxisAngle(worldUp, activeVehicle.group.rotation.y);
+          } else {
+            cockpitOffset.set(0, 0, 0);
+          }
           camera.position.set(
             playerGroup.position.x + cockpitOffset.x,
             playerGroup.position.y + (activeVehicle ? activeVehicle.cockpitHeight : 2.45),
             playerGroup.position.z + cockpitOffset.z
           );
           // Use quaternion from Euler to avoid gimbal issues
-          camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+          camera.quaternion.setFromEuler(cameraEuler.set(pitch, yaw, 0, 'YXZ'));
 
           // Position weapon in front of 1ST person view (follow camera)
-          weaponGroup.visible = !activeVehicle;
+          weaponGroup.visible = !activeVehicle && !isScopedAiming;
+          firstPersonArms.root.visible = !activeVehicle && !isScopedAiming;
           if (!activeVehicle) {
             weaponRecoil = THREE.MathUtils.lerp(weaponRecoil, 0, Math.min(1, 12 * delta));
-            weaponGroup.position.set(0.25, 2.1, -0.5 + weaponRecoil);
-            weaponGroup.rotation.set(pitch, 0, 0);
+            const weaponBob = isMoving && !isAiming ? Math.sin(elapsed * 10) * 0.012 : 0;
+            const weaponSway = isMoving && !isAiming ? Math.sin(elapsed * 5) * 0.012 : 0;
+            weaponGroup.position.set(
+              THREE.MathUtils.lerp(0.22, 0, aimBlend) + weaponSway,
+              THREE.MathUtils.lerp(1.93, 2.18, aimBlend) + weaponBob,
+              THREE.MathUtils.lerp(-0.76, -0.78, aimBlend) + weaponRecoil
+            );
+            weaponGroup.rotation.set(
+              pitch - weaponRecoil * 0.4,
+              0,
+              isMoving && !isAiming ? Math.cos(elapsed * 5) * 0.008 : 0
+            );
+            const armSway = isMoving && !isAiming ? Math.sin(elapsed * 10) * 0.025 : 0;
+            firstPersonArms.left.rotation.x = armSway;
+            firstPersonArms.right.rotation.x = armSway * 0.45;
           }
         } else {
           weaponGroup.visible = true;
-          const camDistance = activeVehicle ? 9 : 4.8;
+          firstPersonArms.root.visible = false;
+          const camDistance = activeVehicle ? 9 : 3.8;
           const camX = playerGroup.position.x + Math.sin(yaw) * Math.cos(pitch) * camDistance;
           const camY = playerGroup.position.y + (activeVehicle ? 3.4 : 2.15) + Math.sin(pitch) * camDistance;
           const camZ = playerGroup.position.z + Math.cos(yaw) * Math.cos(pitch) * camDistance;
@@ -1637,18 +1946,30 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             playerGroup.position.z
           );
 
-          // Position weapon in player hands in 3RD person view
+          // Use the character rig's authored weapon socket for a natural two-handed pose.
           weaponRecoil = THREE.MathUtils.lerp(weaponRecoil, 0, Math.min(1, 12 * delta));
-          weaponGroup.position.set(0.4, 1.3, -0.4 + weaponRecoil);
-          weaponGroup.rotation.set(pitch, 0, 0);
+          if (localCharacter) {
+            const weaponModel = weaponModelsBySlot.get(activeSlotRef.current);
+            syncWeaponToCharacter(
+              weaponGroup,
+              localCharacter,
+              playerGroup,
+              pitch,
+              weaponModel?.primaryGrip ?? fallbackWeaponGrip
+            );
+            weaponGroup.position.add(
+              new THREE.Vector3(0, 0, weaponRecoil).applyQuaternion(weaponGroup.quaternion)
+            );
+          } else {
+            weaponGroup.position.set(0.4, 1.3, -0.4 + weaponRecoil);
+            weaponGroup.rotation.set(pitch, 0, 0);
+          }
         }
 
-        // Use composer if available for postprocessing
-        try {
-          (composer as any).render();
-        } catch (e) {
-          composer.render();
-        }
+        if (isFiring) fireWeaponAt(centerAim);
+
+        if (bloomPass.enabled || smaaPass.enabled) composer.render();
+        else renderer.render(scene, camera);
       } catch (err) {
         console.error('[GodotFoyer] render loop error', err)
         showFallback('Renderer failed — see console for details')
@@ -1701,6 +2022,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
+      touchInputRef.current.aiming = false;
+      touchInputRef.current.firing = false;
+      touchInputRef.current.sprinting = false;
+      touchInputRef.current.braking = false;
+      touchInputRef.current.moveX = 0;
+      touchInputRef.current.moveY = 0;
       if (document.pointerLockElement === canvasElement) {
         try { document.exitPointerLock(); } catch {}
       }
@@ -1710,6 +2037,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       disposeChatBubble(localChatBubble);
       remoteChatBubbles.forEach(disposeChatBubble);
       remoteChatBubbles.clear();
+      localCharacter?.dispose();
+      remoteMeshes.forEach(remote => remote.character?.dispose());
       [beamGeometry, boltGeometry, impactSphereGeometry, impactRingGeometry].forEach(geometry => geometry.dispose());
       activeShotEffects.forEach(effect => {
         effect.beamMaterials.forEach(material => material.dispose());
@@ -1727,6 +2056,65 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
   }, []); // Scene built once, camera mode toggles via cameraModeRef without crash!
 
+  const updateTouchStick = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pointer = touchStickPointerRef.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - pointer.x;
+    const deltaY = event.clientY - pointer.y;
+    const length = Math.hypot(deltaX, deltaY);
+    const scale = length > pointer.radius ? pointer.radius / length : 1;
+    const x = deltaX * scale;
+    const y = deltaY * scale;
+    touchInputRef.current.moveX = x / pointer.radius;
+    touchInputRef.current.moveY = y / pointer.radius;
+    setTouchStickOffset({ x, y });
+  };
+
+  const stopTouchStick = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (touchStickPointerRef.current?.pointerId !== event.pointerId) return;
+    touchStickPointerRef.current = null;
+    touchInputRef.current.moveX = 0;
+    touchInputRef.current.moveY = 0;
+    setTouchStickOffset({ x: 0, y: 0 });
+  };
+
+  const startTouchLook = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    touchLookPointerRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+
+  const updateTouchLook = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pointer = touchLookPointerRef.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    touchInputRef.current.lookDeltaX += event.clientX - pointer.x;
+    touchInputRef.current.lookDeltaY += event.clientY - pointer.y;
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  };
+
+  const stopTouchLook = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (touchLookPointerRef.current?.pointerId === event.pointerId) {
+      touchLookPointerRef.current = null;
+    }
+  };
+
+  const setTouchButton = (
+    action: 'aiming' | 'firing' | 'sprinting' | 'braking' | 'jumpQueued',
+    pressed: boolean,
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (pressed) event.currentTarget.setPointerCapture(event.pointerId);
+    if (action === 'jumpQueued') {
+      if (pressed) touchInputRef.current.jumpQueued = true;
+    } else {
+      touchInputRef.current[action] = pressed;
+    }
+  };
+
   return (
     <div 
       ref={containerRef} 
@@ -1743,7 +2131,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       {/* ======================================================== */}
       {/* FPS CROSSHAIR (WHEN IN 1ST PERSON MODE)                  */}
       {/* ======================================================== */}
-      {cameraMode === '1ST' && (
+      {(cameraMode === '1ST' || isAimingHud) && !(cameraMode === '1ST' && isAimingHud && isScopedWeapon) && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
           <div className="relative flex items-center justify-center">
             <div className="w-5 h-5 rounded-full border-2 border-cyan-400/90 flex items-center justify-center shadow-[0_0_8px_#00f3ff]">
@@ -1753,6 +2141,205 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             <div className="absolute -bottom-3 w-0.5 h-2 bg-cyan-400" />
             <div className="absolute -left-3 h-0.5 w-2 bg-cyan-400" />
             <div className="absolute -right-3 h-0.5 w-2 bg-cyan-400" />
+          </div>
+        </div>
+      )}
+
+      {cameraMode === '1ST' && isAimingHud && isScopedWeapon && (
+        <div
+          aria-label="Aiming through weapon sight"
+          className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
+          style={{ background: 'radial-gradient(circle at center, transparent 0 30vmin, rgba(2,5,9,.98) 31.5vmin 100%)' }}
+        >
+          <div className="relative aspect-square w-[min(70vmin,700px)] overflow-hidden rounded-full border-[12px] border-[#111923] bg-[radial-gradient(circle,rgba(8,18,24,.12)_0%,rgba(4,10,15,.2)_72%,rgba(0,0,0,.72)_100%)] shadow-[0_0_0_2px_rgba(91,207,225,.62),0_0_0_10px_rgba(3,8,13,.96),0_0_55px_rgba(0,0,0,.95)]">
+            <div className="absolute inset-[5px] rounded-full border border-cyan-100/20" />
+            <svg viewBox="0 0 600 600" className="absolute inset-0 h-full w-full" role="presentation">
+              <circle cx="300" cy="300" r="281" fill="none" stroke="#90d5db" strokeOpacity=".36" strokeWidth="2" />
+              <circle cx="300" cy="300" r="269" fill="none" stroke="#d7a958" strokeOpacity=".72" strokeWidth="1.5" />
+              <path d="M300 28V240 M300 360V572 M28 300H240 M360 300H572" stroke="#ff5d53" strokeOpacity=".9" strokeWidth="2" />
+              <path d="M292 74h16 M292 112h16 M292 150h16 M292 188h16 M292 412h16 M292 450h16 M292 488h16 M292 526h16 M74 292v16 M112 292v16 M150 292v16 M188 292v16 M412 292v16 M450 292v16 M488 292v16 M526 292v16" stroke="#e9b86c" strokeOpacity=".9" strokeWidth="2" />
+              <path d="M300 284l-10 16 10 16 10-16z" fill="none" stroke="#ff6a5d" strokeWidth="2" />
+              <circle cx="300" cy="300" r="3" fill="#fff0d0" />
+              <circle cx="300" cy="344" r="2.5" fill="#ff7368" />
+              <circle cx="300" cy="370" r="2.5" fill="#ff7368" />
+              <circle cx="300" cy="396" r="2.5" fill="#ff7368" />
+              <path d="M265 300h-35 M335 300h35 M300 265v-35 M300 335v35" stroke="#ffb267" strokeOpacity=".92" strokeWidth="1.5" />
+              <circle cx="46" cy="300" r="5" fill="#d7a958" />
+              <circle cx="554" cy="300" r="5" fill="#d7a958" />
+            </svg>
+            <div className="absolute left-1/2 top-[11%] -translate-x-1/2 rounded-full border border-cyan-100/25 bg-[#081119]/75 px-3 py-1 font-mono text-[9px] tracking-[0.28em] text-cyan-100/90">
+              CV // 6X OPTIC
+            </div>
+            <div className="absolute bottom-[10%] left-1/2 -translate-x-1/2 font-mono text-[8px] tracking-[0.25em] text-amber-100/80">
+              100M&nbsp;&nbsp;&nbsp;200M&nbsp;&nbsp;&nbsp;300M
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div
+        aria-label="Rendering performance"
+        className="absolute left-3 top-3 z-20 rounded-lg border border-cyan-300/20 bg-[#08111e]/75 px-2.5 py-1.5 font-mono text-[10px] text-cyan-100 shadow-lg pointer-events-none"
+      >
+        <span className={performanceFps >= 58 ? 'text-emerald-300' : 'text-amber-300'}>
+          {performanceFps || '--'} FPS
+        </span>
+        <span className="mx-1.5 text-white/40">/</span>
+        <span>60 target</span>
+        <span className="mx-1.5 text-white/40">·</span>
+        <span>{renderScale.toFixed(2)}x</span>
+      </div>
+
+      <div
+        aria-live="polite"
+        aria-label={gamepadName ? `Controller connected: ${gamepadName}` : 'No controller detected'}
+        className="absolute left-3 top-11 z-20 max-w-[min(24rem,calc(100%-1.5rem))] truncate rounded-lg border border-cyan-300/20 bg-[#08111e]/75 px-2.5 py-1.5 font-mono text-[10px] text-cyan-100 shadow-lg pointer-events-none"
+      >
+        {gamepadName ? `CONTROLLER · ${gamepadName}` : 'CONTROLLER NOT DETECTED'}
+      </div>
+
+      {isTouchDevice && touchControlsEnabled && !selectedBillboardStory && !showTipModal && !sceneErrorMessage && (
+        <div className="absolute inset-0 z-[60] pointer-events-none">
+          <div className="landscape:hidden absolute left-1/2 top-16 -translate-x-1/2 rounded-full border border-cyan-200/30 bg-slate-950/75 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-100 shadow-lg">
+            Rotate to landscape for best play
+          </div>
+
+          <div
+            aria-label="Touch camera look area"
+            className="absolute right-0 top-16 bottom-24 w-[54%] touch-none pointer-events-auto landscape:top-24 landscape:bottom-16"
+            onPointerDown={startTouchLook}
+            onPointerMove={updateTouchLook}
+            onPointerUp={stopTouchLook}
+            onPointerCancel={stopTouchLook}
+          />
+
+          <div
+            aria-label="Movement joystick"
+            className="absolute bottom-20 left-5 h-32 w-32 rounded-full border border-cyan-200/35 bg-slate-950/45 shadow-[0_0_24px_rgba(34,211,238,.12)] touch-none pointer-events-auto landscape:bottom-4 landscape:left-4 landscape:h-24 landscape:w-24"
+            onPointerDown={event => {
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const bounds = event.currentTarget.getBoundingClientRect();
+              const radius = bounds.width * 0.34;
+              touchStickPointerRef.current = {
+                pointerId: event.pointerId,
+                x: bounds.left + bounds.width / 2,
+                y: bounds.top + bounds.height / 2,
+                radius
+              };
+              updateTouchStick(event);
+            }}
+            onPointerMove={updateTouchStick}
+            onPointerUp={stopTouchStick}
+            onPointerCancel={stopTouchStick}
+          >
+            <div className="absolute inset-3 rounded-full border border-white/10 landscape:inset-2" />
+            <div
+              className="absolute left-1/2 top-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-200/70 bg-cyan-400/25 shadow-[0_0_16px_rgba(34,211,238,.25)] landscape:h-11 landscape:w-11"
+              style={{ transform: `translate(calc(-50% + ${touchStickOffset.x}px), calc(-50% + ${touchStickOffset.y}px))` }}
+            />
+          </div>
+
+          <div className="absolute bottom-20 right-4 flex items-end gap-2 pointer-events-none landscape:bottom-4 landscape:right-3 landscape:gap-1.5">
+            <div className="flex flex-col items-center gap-2">
+              <button
+                type="button"
+                aria-label="Aim"
+                className="h-14 w-14 rounded-full border border-cyan-200/55 bg-slate-950/75 text-[10px] font-black tracking-wide text-cyan-100 shadow-lg touch-none pointer-events-auto landscape:h-11 landscape:w-11"
+                onPointerDown={event => setTouchButton('aiming', true, event)}
+                onPointerUp={event => setTouchButton('aiming', false, event)}
+                onPointerCancel={event => setTouchButton('aiming', false, event)}
+                onPointerLeave={event => setTouchButton('aiming', false, event)}
+              >
+                AIM
+              </button>
+              <button
+                type="button"
+                aria-label="Fire weapon"
+                className="h-[4.5rem] w-[4.5rem] rounded-full border-2 border-rose-300/80 bg-rose-500/25 text-xs font-black tracking-wide text-white shadow-[0_0_18px_rgba(244,63,94,.32)] touch-none pointer-events-auto landscape:h-12 landscape:w-12"
+                onPointerDown={event => setTouchButton('firing', true, event)}
+                onPointerUp={event => setTouchButton('firing', false, event)}
+                onPointerCancel={event => setTouchButton('firing', false, event)}
+                onPointerLeave={event => setTouchButton('firing', false, event)}
+              >
+                FIRE
+              </button>
+            </div>
+            <div className="flex flex-col items-center gap-2 pb-1">
+              <button
+                type="button"
+                aria-label="Jump"
+                className="h-12 w-12 rounded-full border border-violet-200/60 bg-slate-950/75 text-[10px] font-black text-violet-100 shadow-lg touch-none pointer-events-auto landscape:h-10 landscape:w-10"
+                onPointerDown={event => setTouchButton('jumpQueued', true, event)}
+                onPointerUp={event => setTouchButton('jumpQueued', false, event)}
+                onPointerCancel={event => setTouchButton('jumpQueued', false, event)}
+              >
+                JUMP
+              </button>
+              <button
+                type="button"
+                aria-label="Sprint"
+                className="h-10 w-10 rounded-full border border-emerald-200/45 bg-slate-950/75 text-[9px] font-black text-emerald-100 shadow-lg touch-none pointer-events-auto landscape:h-9 landscape:w-9"
+                onPointerDown={event => setTouchButton('sprinting', true, event)}
+                onPointerUp={event => setTouchButton('sprinting', false, event)}
+                onPointerCancel={event => setTouchButton('sprinting', false, event)}
+                onPointerLeave={event => setTouchButton('sprinting', false, event)}
+              >
+                RUN
+              </button>
+            </div>
+          </div>
+
+          <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-2 pointer-events-none landscape:gap-1">
+            <button
+              type="button"
+              aria-label="Previous weapon"
+              className="h-9 w-9 rounded-lg border border-white/20 bg-slate-950/75 text-sm font-bold text-white touch-none pointer-events-auto landscape:h-8 landscape:w-8"
+              onPointerDown={() => updateWeaponSlot(activeSlotRef.current === 1 ? 8 : activeSlotRef.current - 1)}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              aria-label="Interact"
+              className="h-9 rounded-lg border border-cyan-200/40 bg-slate-950/75 px-3 text-[10px] font-black text-cyan-100 touch-none pointer-events-auto landscape:h-8 landscape:px-2"
+              onPointerDown={event => {
+                event.preventDefault();
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }));
+              }}
+            >
+              USE
+            </button>
+            <button
+              type="button"
+              aria-label="Toggle camera view"
+              className="h-9 rounded-lg border border-violet-200/30 bg-slate-950/75 px-2 text-[10px] font-black text-violet-100 touch-none pointer-events-auto landscape:h-8 landscape:px-1.5"
+              onPointerDown={event => {
+                event.preventDefault();
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV' }));
+              }}
+            >
+              VIEW
+            </button>
+            <button
+              type="button"
+              aria-label="Next weapon"
+              className="h-9 w-9 rounded-lg border border-white/20 bg-slate-950/75 text-sm font-bold text-white touch-none pointer-events-auto landscape:h-8 landscape:w-8"
+              onPointerDown={() => updateWeaponSlot(activeSlotRef.current === 8 ? 1 : activeSlotRef.current + 1)}
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              aria-label="Brake"
+              className="h-9 rounded-lg border border-amber-200/35 bg-slate-950/75 px-2 text-[10px] font-black text-amber-100 touch-none pointer-events-auto landscape:h-8 landscape:px-1.5"
+              onPointerDown={event => setTouchButton('braking', true, event)}
+              onPointerUp={event => setTouchButton('braking', false, event)}
+              onPointerCancel={event => setTouchButton('braking', false, event)}
+              onPointerLeave={event => setTouchButton('braking', false, event)}
+            >
+              BRAKE
+            </button>
           </div>
         </div>
       )}

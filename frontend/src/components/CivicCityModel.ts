@@ -65,9 +65,6 @@ export interface CityAnimationHandles {
   beaconLights: THREE.Mesh[];
   streetSpotLights?: THREE.SpotLight[];
   trafficSignals: TrafficSignalMaterials;
-  rain: THREE.LineSegments;
-  rainGeometry: THREE.BufferGeometry;
-  rainLengths: Float32Array;
   puddles: THREE.InstancedMesh;
   vehicles: DriveableVehicleHandle[];
   collisionObstacles: CollisionObstacle[];
@@ -4189,33 +4186,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // 8. CELESTIAL SKY SYSTEM
   // -----------------------------------------------------------------------
   const celestial = buildCelestialSystem(scene);
-  const rainCount = GRAPHICS_PRESETS.high.rainCount;
-  const rainPositions = new Float32Array(rainCount * 6);
-  const rainLengths = new Float32Array(rainCount);
-  for (let i = 0; i < rainCount; i += 1) {
-    const offset = i * 6;
-    const x = (Math.random() - 0.5) * 120;
-    const y = Math.random() * 48 + 8;
-    const z = (Math.random() - 0.5) * 120;
-    const length = 1.15 + Math.random() * 1.8;
-    rainLengths[i] = length;
-    rainPositions.set([x, y, z, x + 0.16, y - length, z + 0.08], offset);
-  }
-  const rainGeometry = new THREE.BufferGeometry();
-  rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-  rainGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 30, 0), 100);
-  const rain = new THREE.LineSegments(
-    rainGeometry,
-    new THREE.LineBasicMaterial({
-      color: 0xa8c6f4,
-      transparent: true,
-      opacity: GRAPHICS_PRESETS[quality].rainOpacity,
-      depthWrite: false
-    })
-  );
-  rainGeometry.setDrawRange(0, GRAPHICS_PRESETS[quality].rainCount * 2);
-  rain.frustumCulled = false;
-  scene.add(rain);
 
   const fogBankGroup = new THREE.Group();
   fogBankGroup.name = 'Volumetric_Fog_Banks';
@@ -4228,7 +4198,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const originX = Math.cos(angle) * distance;
     const originY = 1.5 + Math.random() * 5;
     const originZ = Math.sin(angle) * distance;
-    const baseOpacity = 0.24 + Math.random() * 0.12;
+    const baseOpacity = 0.12 + Math.random() * 0.06;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: fogTexture,
       color: fogColors[i % fogColors.length],
@@ -4238,7 +4208,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       fog: true
     }));
     sprite.position.set(originX, originY, originZ);
-    sprite.scale.set(76 + Math.random() * 64, 18 + Math.random() * 20, 1);
+    sprite.scale.set(68 + Math.random() * 40, 14 + Math.random() * 12, 1);
     sprite.visible = i < GRAPHICS_PRESETS[quality].fogBankCount;
     sprite.renderOrder = 1;
     fogBankGroup.add(sprite);
@@ -4266,7 +4236,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const originX = Math.cos(angle) * distance;
     const originY = 70 + Math.random() * 55;
     const originZ = Math.sin(angle) * distance;
-    const baseOpacity = 0.48 + Math.random() * 0.18;
+    const baseOpacity = 0.32 + Math.random() * 0.12;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: cloudTexture,
       color: cloudColors[i % cloudColors.length],
@@ -4277,6 +4247,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     }));
     sprite.position.set(originX, originY, originZ);
     sprite.scale.set(210 + Math.random() * 150, 52 + Math.random() * 30, 1);
+    sprite.visible = i < GRAPHICS_PRESETS[quality].cloudCount;
     cloudGroup.add(sprite);
     clouds.push({
       sprite,
@@ -4306,9 +4277,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     moonGroup: celestial.moonGroup,
     beaconLights,
     trafficSignals,
-    rain,
-    rainGeometry,
-    rainLengths,
     puddles,
     vehicles,
     collisionObstacles,
@@ -4322,11 +4290,12 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
 export function applyCityGraphicsQuality(handles: CityAnimationHandles, quality: GraphicsQuality): void {
   const preset = GRAPHICS_PRESETS[quality];
-  handles.rainGeometry.setDrawRange(0, preset.rainCount * 2);
-  (handles.rain.material as THREE.LineBasicMaterial).opacity = preset.rainOpacity;
   handles.puddles.count = preset.puddleCount;
   handles.fogBanks.forEach((bank, index) => {
     bank.sprite.visible = index < preset.fogBankCount;
+  });
+  handles.clouds.forEach((cloud, index) => {
+    cloud.sprite.visible = index < preset.cloudCount;
   });
 }
 
@@ -4343,6 +4312,7 @@ export function updateCityAnimation(
     handles.cloudGroup.position.copy(playerPos);
   }
   handles.fogBanks.forEach(bank => {
+    if (!bank.sprite.visible) return;
     const drift = elapsed * 0.025 + bank.phase;
     bank.sprite.position.set(
       bank.originX + Math.sin(drift) * bank.driftX,
@@ -4353,6 +4323,7 @@ export function updateCityAnimation(
       bank.baseOpacity * (0.90 + Math.sin(elapsed * 0.12 + bank.phase) * 0.10);
   });
   handles.clouds.forEach(cloud => {
+    if (!cloud.sprite.visible) return;
     const drift = elapsed * 0.008 + cloud.phase;
     cloud.sprite.position.set(
       cloud.originX + Math.sin(drift) * cloud.driftX,
@@ -4377,30 +4348,6 @@ export function updateCityAnimation(
     handles.trafficSignals.vAxis,
     signalPhase >= 20 && signalPhase < 36 ? 2 : signalPhase >= 36 && signalPhase < 39 ? 1 : 0
   );
-
-  if (playerPos) {
-    handles.rain.position.set(playerPos.x, playerPos.y, playerPos.z);
-    const rainAttribute = handles.rainGeometry.getAttribute('position') as THREE.BufferAttribute;
-    const rainData = rainAttribute.array as Float32Array;
-    const rainStep = delta * 46;
-    const activeRainCount = Math.min(handles.rainLengths.length, Math.floor(handles.rainGeometry.drawRange.count / 2));
-    for (let index = 0; index < activeRainCount; index += 1) {
-      const offset = index * 6;
-      rainData[offset + 1] -= rainStep;
-      rainData[offset] += rainStep * 0.12;
-      rainData[offset + 2] += rainStep * 0.04;
-      if (rainData[offset + 1] < 0) {
-        rainData[offset] = (Math.random() - 0.5) * 120;
-        rainData[offset + 1] = 45 + Math.random() * 18;
-        rainData[offset + 2] = (Math.random() - 0.5) * 120;
-        handles.rainLengths[index] = 1.15 + Math.random() * 1.8;
-      }
-      rainData[offset + 3] = rainData[offset] + 0.16;
-      rainData[offset + 4] = rainData[offset + 1] - handles.rainLengths[index];
-      rainData[offset + 5] = rainData[offset + 2] + 0.08;
-    }
-    rainAttribute.needsUpdate = true;
-  }
 
   // 1. Update Building Jumbotrons
   if (handles.billboards && handles.billboards.length > 0) {

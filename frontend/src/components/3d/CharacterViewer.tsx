@@ -1,7 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { CharacterConfig } from '../../store/gameStore';
-import { createCharacterMesh } from '../../lib/characterFactory';
+import {
+  createFoyerCharacterInstance,
+  loadFoyerCharacterAsset,
+  type FoyerCharacterInstance
+} from '../../lib/foyerCharacter';
+import { loadFoyerWeaponModel } from '../../lib/foyerWeapons';
 
 interface CharacterViewerProps {
   config: CharacterConfig;
@@ -15,6 +20,9 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const characterGroupRef = useRef<THREE.Group | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const characterInstanceRef = useRef<FoyerCharacterInstance | null>(null);
+  const previewWeaponRef = useRef<{ group: THREE.Group; grip: THREE.Vector3 } | null>(null);
+  const previewHandPositionRef = useRef(new THREE.Vector3());
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -25,7 +33,7 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
     // scene.background = null; 
 
     const camera = new THREE.PerspectiveCamera(45, containerRef.current.clientWidth / containerRef.current.clientHeight, 0.1, 100);
-    camera.position.set(0, 1.2, 3.5); // Focus on upper body for portrait feel
+    camera.position.set(1.35, 1.2, 3.5);
     camera.lookAt(0, 0.9, 0);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -64,16 +72,25 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
 
       // --- Animation Loop ---
     let time = 0;
+    const clock = new THREE.Clock();
     const loop = () => {
       animationFrameRef.current = requestAnimationFrame(loop);
-      time += 0.02;
+      const delta = clock.getDelta();
+      time += delta;
 
-      if (characterGroupRef.current && animate) {
-        // Subtle breathing
-        characterGroupRef.current.position.y = Math.sin(time * 0.5) * 0.02 - 0.9; // Lowered to center
-        
-        // Idle rotation
-        characterGroupRef.current.rotation.y = Math.sin(time * 0.2) * 0.1;
+      if (characterGroupRef.current) {
+        if (animate) {
+          characterGroupRef.current.position.y = Math.sin(time * 0.5) * 0.02;
+          characterGroupRef.current.rotation.y = Math.sin(time * 0.2) * 0.1;
+        }
+        characterInstanceRef.current?.update(delta);
+        const character = characterInstanceRef.current;
+        const previewWeapon = previewWeaponRef.current;
+        if (character && previewWeapon) {
+          const handPosition = character.weaponAnchor.getWorldPosition(previewHandPositionRef.current);
+          characterGroupRef.current.worldToLocal(handPosition);
+          previewWeapon.group.position.copy(handPosition).sub(previewWeapon.grip);
+        }
       }
 
       renderer.render(scene, camera);
@@ -118,20 +135,39 @@ export function CharacterViewer({ config, className = '', animate = true, scale 
 
   // --- Character Construction ---
   useEffect(() => {
-    if (!characterGroupRef.current) return;
-    
-    // Clear previous
-    while(characterGroupRef.current.children.length > 0){ 
-      characterGroupRef.current.remove(characterGroupRef.current.children[0]); 
+    const characterGroup = characterGroupRef.current;
+    if (!characterGroup) return;
+
+    characterInstanceRef.current?.dispose();
+    characterInstanceRef.current = null;
+    previewWeaponRef.current = null;
+    while (characterGroup.children.length > 0) {
+      characterGroup.remove(characterGroup.children[0]);
     }
 
-    const meshGroup = createCharacterMesh(config);
-    
-    // Move children from generated group to this group to maintain reference
-    while(meshGroup.children.length > 0){
-        characterGroupRef.current.add(meshGroup.children[0]);
-    }
+    let cancelled = false;
+    void Promise.all([
+      loadFoyerCharacterAsset(config.outfit),
+      loadFoyerWeaponModel(3)
+    ]).then(([asset, weaponModel]) => {
+      if (cancelled) return;
+      const instance = createFoyerCharacterInstance(asset, config);
+      characterInstanceRef.current = instance;
+      const weapon = new THREE.Group();
+      weapon.add(weaponModel.model.clone(true));
+      previewWeaponRef.current = { group: weapon, grip: weaponModel.primaryGrip };
+      characterGroup.add(instance.root);
+      characterGroup.add(weapon);
+    }).catch(error => {
+      console.error('[CharacterViewer] Could not load the character or preview weapon.', error);
+    });
 
+    return () => {
+      cancelled = true;
+      characterInstanceRef.current?.dispose();
+      characterInstanceRef.current = null;
+      previewWeaponRef.current = null;
+    };
   }, [config]);
 
   return <div ref={containerRef} className={`w-full h-full ${className}`} />;

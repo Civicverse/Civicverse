@@ -4,6 +4,7 @@ import { CharacterViewer } from './3d/CharacterViewer';
 import { useGameStore } from '../store/gameStore';
 import { DirectMessage, SocialCursor, SocialEffect, SocialGroup, SocialPost, SocialProfile, SocialTheme, StorefrontSign, socialService } from '../services/social';
 import { useMultiplayerStore } from '../services/multiplayer';
+import { exportIdentityBackup, importIdentityBackup } from '../lib/civicVaultStore';
 
 interface SocialHubProps {
   profileId?: string;
@@ -89,7 +90,44 @@ export default function SocialHub({ profileId }: SocialHubProps) {
   const [dmKeyReady, setDmKeyReady] = useState(false);
   const [dmDraft, setDmDraft] = useState('');
   const [dmError, setDmError] = useState('');
-  const [dmMessages, setDmMessages] = useState<Array<DirectMessage & { displayUntil: number }>>([]);
+  const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
+  const [backupPassword, setBackupPassword] = useState('');
+  const [backupStatus, setBackupStatus] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  useEffect(() => {
+    if (!user?.civicId) return;
+    let active = true;
+    let closeMesh: (() => Promise<void>) | undefined;
+    void import('../services/socialMesh').then(({ connectCivicSocialMesh }) => connectCivicSocialMesh(
+      user.civicId,
+      user.username,
+      'district-lobby-1',
+      'Civicverse Social',
+      presence => {
+        if (!presence.encryptionPublicKey) return;
+        void socialService.cachePeerEncryptionKey(presence)
+          .then(() => socialService.flushDirectMessageOutbox(presence.civicId))
+          .catch(error => console.warn('[CivicSocialMesh] Could not cache a peer key or deliver queued messages.', error));
+      },
+      () => undefined,
+      meshError => console.warn('[CivicSocialMesh] Social profile connection error:', meshError)
+    )).then(mesh => {
+      if (active) {
+        closeMesh = mesh.close;
+        void socialService.syncMesh().catch(error => console.error('[CivicSocialMesh] Could not publish local social history.', error));
+      }
+      else void mesh.close().catch(error => console.error('[CivicSocialMesh] Could not close a stale profile mesh.', error));
+    }).catch(meshError => {
+      if (active) console.warn('[CivicSocialMesh] Could not join the profile mesh:', meshError);
+    });
+    return () => {
+      active = false;
+      if (closeMesh) {
+        void closeMesh().catch(meshError => console.error('[CivicSocialMesh] Could not stop the profile mesh.', meshError));
+      }
+    };
+  }, [user?.civicId, user?.username]);
 
   useEffect(() => {
     if (!activeDm || !user?.civicId) return;
@@ -97,12 +135,21 @@ export default function SocialHub({ profileId }: SocialHubProps) {
     let requesting = false;
     let pair: CryptoKeyPair | null = null;
     let lastKeyPublish = 0;
+    setDmMessages([]);
+    setDmKeyPair(null);
+    setDmKeyReady(false);
     const poll = async () => {
       if (requesting) return;
       requesting = true;
       try {
         if (!pair) {
-          pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey']);
+          const [keyPair, history] = await Promise.all([
+            socialService.loadDirectMessageKeyPair(),
+            socialService.loadDirectMessageHistory(activeDm.civicId)
+          ]);
+          pair = keyPair;
+          if (!active) return;
+          setDmMessages(history);
           if (active) setDmKeyPair(pair);
         }
         if (Date.now() - lastKeyPublish > 20000) {
@@ -111,13 +158,17 @@ export default function SocialHub({ profileId }: SocialHubProps) {
           lastKeyPublish = Date.now();
           if (active) setDmKeyReady(true);
         }
+        const deliveredOutboxCount = await socialService.flushDirectMessageOutbox(activeDm.civicId);
+        if (deliveredOutboxCount) {
+          const history = await socialService.loadDirectMessageHistory(activeDm.civicId);
+          if (active) setDmMessages(history);
+        }
         const result = await socialService.pollDirectMessages(activeDm.civicId, pair, user.civicId);
         if (active) {
-          const now = Date.now();
           setDmMessages(current => {
-            const byId = new Map(current.filter(message => message.displayUntil > now).map(message => [message.id, message]));
-            result.messages.forEach(message => byId.set(message.id, { ...message, displayUntil: now + 10000 }));
-            return Array.from(byId.values());
+            const byId = new Map(current.map(message => [message.id, message]));
+            result.messages.forEach(message => byId.set(message.id, message));
+            return Array.from(byId.values()).sort((left, right) => left.createdAt - right.createdAt);
           });
           setDmError('');
         }
@@ -126,12 +177,20 @@ export default function SocialHub({ profileId }: SocialHubProps) {
       } finally { requesting = false; }
     };
     void poll();
-    const timer = window.setInterval(() => {
-      void poll();
-      setDmMessages(current => current.filter(message => message.displayUntil > Date.now()));
-    }, 1500);
+    const timer = window.setInterval(() => { void poll(); }, 1500);
     return () => { active = false; window.clearInterval(timer); };
   }, [activeDm, user?.civicId]);
+
+  useEffect(() => {
+    if (!activeDm) return;
+    return socialService.subscribeDirectMessages(activeDm.civicId, message => {
+      setDmMessages(current => {
+        const byId = new Map(current.map(existing => [existing.id, existing]));
+        byId.set(message.id, message);
+        return Array.from(byId.values()).sort((left, right) => left.createdAt - right.createdAt);
+      });
+    });
+  }, [activeDm?.civicId]);
 
   const sendDirectMessage = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -140,16 +199,65 @@ export default function SocialHub({ profileId }: SocialHubProps) {
     setDmDraft('');
     try {
       if (!dmKeyPair || !dmKeyReady) throw new Error('Secure conversation setup is still starting. Try again in a moment.');
-      await socialService.sendDirectMessage(activeDm.civicId, text, dmKeyPair, user.civicId);
+      const delivery = await socialService.sendDirectMessage(activeDm.civicId, text, dmKeyPair, user.civicId);
       const now = Date.now();
-      setDmMessages(current => [...current, {
-        id: crypto.randomUUID(), senderId: user.civicId, senderName: user.username,
-        content: text, createdAt: now, expiresAt: now + 60000, displayUntil: now + 10000
-      }]);
+      const message: DirectMessage = {
+        id: delivery.messageId, senderId: user.civicId, senderName: user.username,
+        content: text, createdAt: now, expiresAt: delivery.expiresAt,
+        deliveryStatus: delivery.transport === 'outbox' ? 'queued' : 'sent'
+      };
+      setDmMessages(current => [...current, message]);
+      try {
+        await socialService.saveDirectMessageHistory(activeDm.civicId, message);
+      } catch (historyError) {
+        setDmError(`Message sent, but local history could not be saved: ${historyError instanceof Error ? historyError.message : 'storage error'}`);
+        return;
+      }
       setDmError('');
     } catch (sendError) {
       setDmDraft(text);
       setDmError(sendError instanceof Error ? sendError.message : 'Message could not be sent.');
+    }
+  };
+
+  const downloadIdentityBackup = async () => {
+    if (!backupPassword) {
+      setBackupStatus('Enter your CivicID password first.');
+      return;
+    }
+    setBackupBusy(true);
+    setBackupStatus('');
+    try {
+      const backup = await exportIdentityBackup(backupPassword);
+      const url = URL.createObjectURL(backup);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'civicverse-identity-backup.json';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupStatus('Encrypted identity backup downloaded.');
+    } catch (backupError) {
+      setBackupStatus(backupError instanceof Error ? backupError.message : 'Identity backup could not be exported.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreIdentityBackup = async (file?: File) => {
+    if (!file) return;
+    if (!backupPassword) {
+      setBackupStatus('Enter the CivicID password used to create this backup.');
+      return;
+    }
+    setBackupBusy(true);
+    setBackupStatus('');
+    try {
+      await importIdentityBackup(file, backupPassword);
+      setBackupStatus('Identity restored. Reloading Civicverse…');
+      window.setTimeout(() => window.location.reload(), 1000);
+    } catch (backupError) {
+      setBackupStatus(backupError instanceof Error ? backupError.message : 'Identity backup could not be restored.');
+      setBackupBusy(false);
     }
   };
 
@@ -184,14 +292,8 @@ export default function SocialHub({ profileId }: SocialHubProps) {
       if (user) {
         const [feed, allGroups, currentRelationships] = await Promise.all([
           socialService.feed(user.civicId),
-          fetch('/api/social/groups').then(async response => {
-            if (!response.ok) throw new Error('Could not load groups.');
-            return response.json() as Promise<SocialGroup[]>;
-          }),
-          fetch(`/api/social/relationships?viewerId=${encodeURIComponent(user.civicId)}`).then(async response => {
-            if (!response.ok) throw new Error('Could not load connections.');
-            return response.json() as Promise<typeof relationships>;
-          })
+          socialService.groups(),
+          socialService.relationships(user.civicId)
         ]);
         if (targetId === user.civicId) setPosts(feed.posts);
         setGroups(allGroups);
@@ -242,11 +344,13 @@ export default function SocialHub({ profileId }: SocialHubProps) {
   const profileStyle = useMemo(() => profile ? `bg-gradient-to-br ${themeClasses[profile.theme]}` : '', [profile]);
   const viewerCharacter = profile ? profile.character || (isOwner ? user?.character : defaultCharacter) : user?.character;
   const incomingRequests = relationships.filter(row => row.type === 'friend' && row.targetId === user?.civicId && row.status === 'pending');
-  const outgoingRequest = relationships.some(row => row.type === 'friend' && row.actorId === user?.civicId && row.targetId === targetId);
+  const outgoingRequest = relationships.some(row => row.type === 'friend' && row.status === 'pending' &&
+    row.actorId === user?.civicId && row.targetId === targetId);
   const incomingTargetRequest = relationships.some(row => row.type === 'friend' && row.actorId === targetId && row.targetId === user?.civicId && row.status === 'pending');
   const isFriend = relationships.some(row => row.type === 'friend' && row.status === 'accepted' &&
     ((row.actorId === user?.civicId && row.targetId === targetId) || (row.actorId === targetId && row.targetId === user?.civicId)));
-  const isFollowing = relationships.some(row => row.type === 'follow' && row.actorId === user?.civicId && row.targetId === targetId);
+  const isFollowing = relationships.some(row => row.type === 'follow' && row.status === 'accepted' &&
+    row.actorId === user?.civicId && row.targetId === targetId);
 
   const runAction = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
@@ -376,6 +480,29 @@ export default function SocialHub({ profileId }: SocialHubProps) {
             </div>
             <button disabled={busy} className="rounded-lg bg-cyan-300 px-4 py-2 font-black text-slate-950 disabled:opacity-50">Save profile</button>
             <p className="text-xs text-slate-400">Changes are signed with your local Civic identity; your private key is never sent.</p>
+            <section className="space-y-3 border-t border-white/10 pt-4" aria-labelledby="identity-backup-title">
+              <div>
+                <h4 id="identity-backup-title" className="font-bold">Identity backup & restore</h4>
+                <p className="mt-1 text-xs text-slate-400">Encrypted JSON includes your CivicID keys and local profile, friends, and message records.</p>
+              </div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                CivicID password
+                <input type="password" autoComplete="current-password" value={backupPassword} onChange={event => setBackupPassword(event.target.value)}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-slate-950 p-3 text-sm text-white" />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={backupBusy} onClick={() => void downloadIdentityBackup()}
+                  className="rounded-lg border border-cyan-300/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50">
+                  Download encrypted backup
+                </button>
+                <label className={`cursor-pointer rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-slate-200 ${backupBusy ? 'pointer-events-none opacity-50' : 'hover:bg-white/10'}`}>
+                  Restore backup
+                  <input type="file" accept="application/json,.json" className="sr-only" disabled={backupBusy}
+                    onChange={event => { void restoreIdentityBackup(event.target.files?.[0]); event.currentTarget.value = ''; }} />
+                </label>
+              </div>
+              {backupStatus && <p role="status" className="text-xs text-cyan-200">{backupStatus}</p>}
+            </section>
           </form>
 
           <div className="space-y-4 rounded-2xl border border-white/10 bg-black/25 p-5">
@@ -473,14 +600,15 @@ export default function SocialHub({ profileId }: SocialHubProps) {
       {activeDm && user && <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/75 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={`Private messages with ${activeDm.username}`}>
         <section className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-emerald-300/30 bg-slate-950 shadow-2xl">
           <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-            <div><h3 className="font-black text-emerald-100">Private · {activeDm.username}</h3><p className="text-[10px] text-slate-500">End-to-end encrypted · both friends open this chat · unread messages expire in 60 seconds</p></div>
+            <div><h3 className="font-black text-emerald-100">Private · {activeDm.username}</h3><p className="text-[10px] text-slate-500">End-to-end encrypted · history encrypted on this device · unread delivery expires after 7 days</p></div>
             <button type="button" onClick={() => { setActiveDm(null); setDmKeyPair(null); setDmKeyReady(false); setDmMessages([]); }} className="rounded-lg p-2 text-slate-400 hover:bg-white/10" aria-label="Close private messages">×</button>
           </header>
           <div className="min-h-40 flex-1 space-y-2 overflow-y-auto p-4" aria-live="polite">
             {dmMessages.map(message => <article key={message.id} className={`max-w-[85%] rounded-xl p-3 text-sm ${message.senderId === user.civicId ? 'ml-auto bg-cyan-500/20 text-cyan-50' : 'bg-white/10 text-slate-100'}`}>
-              <p className="mb-1 text-[9px] text-slate-400">{message.senderName}</p><p className="whitespace-pre-wrap break-words">{message.content}</p>
+              <p className="mb-1 text-[9px] text-slate-400">{message.senderName}{message.deliveryStatus === 'queued' ? ' · queued until online' : message.deliveryStatus === 'expired' ? ' · expired' : ''}</p>
+              <p className="whitespace-pre-wrap break-words">{message.content}</p>
             </article>)}
-            {!dmMessages.length && <p className="text-center text-xs text-slate-500">No unread messages. Messages are held only briefly until opened.</p>}
+            {!dmMessages.length && <p className="text-center text-xs text-slate-500">No saved messages in this conversation yet.</p>}
             {dmError && <p role="alert" className="text-xs text-rose-300">{dmError}</p>}
           </div>
           <form onSubmit={event => void sendDirectMessage(event)} className="flex gap-2 border-t border-white/10 p-3">

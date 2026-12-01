@@ -14,8 +14,8 @@ export const createCharacterMesh = (config: CharacterConfig & { weapon?: string 
   const bodyWidth = config.bodyType === 'slim' ? 0.88 : config.bodyType === 'heavy' ? 1.18 : 1;
   const armorMat = new THREE.MeshStandardMaterial({ color: 0x93a4bd, metalness: 0.8, roughness: 0.25 });
   const trimMat = new THREE.MeshStandardMaterial({ color: config.shirtColor, metalness: 0.35, roughness: 0.35 });
-  const jacketColor = new THREE.Color(config.outfit === 'formal' ? config.shirtColor : 0x1b2029);
-  if (config.outfit !== 'formal') jacketColor.multiplyScalar(0.82);
+  const jacketColor = new THREE.Color(config.shirtColor);
+  if (config.outfit !== 'formal') jacketColor.lerp(new THREE.Color(0x172334), 0.38);
   const jacketMat = new THREE.MeshStandardMaterial({ color: jacketColor, roughness: 0.68, metalness: 0.16 });
   const jacketTrimMat = new THREE.MeshStandardMaterial({ color: 0x766c60, roughness: 0.72, metalness: 0.12 });
   const gloveMat = new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: 0.72, metalness: 0.12 });
@@ -217,6 +217,19 @@ export const createCharacterMesh = (config: CharacterConfig & { weapon?: string 
     group.add(pocket);
   } else if (config.outfit === 'cyberpunk') {
     const accentMat = new THREE.MeshStandardMaterial({ color: 0x00d9ff, emissive: 0x00d9ff, emissiveIntensity: 0.8, metalness: 0.5 });
+    const visorFrameMat = new THREE.MeshStandardMaterial({ color: 0x111923, metalness: 0.8, roughness: 0.24 });
+    const visorLensMat = new THREE.MeshStandardMaterial({
+      color: 0x64efff,
+      emissive: 0x08b8d1,
+      emissiveIntensity: 1.1,
+      metalness: 0.35,
+      roughness: 0.18
+    });
+    group.add(createMesh(new THREE.BoxGeometry(0.22, 0.065, 0.045), visorFrameMat, 0, 1.765, 0.095));
+    group.add(createMesh(new THREE.BoxGeometry(0.18, 0.028, 0.018), visorLensMat, 0, 1.765, 0.124));
+    [-1, 1].forEach(side => {
+      group.add(createMesh(new THREE.BoxGeometry(0.035, 0.045, 0.035), armorMat, side * 0.125, 1.74, 0.015));
+    });
     [-1, 1].forEach(side => {
       const shoulder = createMesh(new THREE.SphereGeometry(0.075, 24, 16), armorMat, side * 0.2, 1.5, 0);
       shoulder.scale.set(1.25, 0.75, 1);

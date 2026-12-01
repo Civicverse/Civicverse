@@ -3,18 +3,21 @@ version: '3.8'
 services:
   civic-backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile.prod
+      context: .
+      dockerfile: backend/Dockerfile.prod
     container_name: civic_api
-    restart: always
+    restart: unless-stopped
     environment:
       - NODE_ENV=production
       - PORT=3003
       - MULTIPLAYER_PORT=8080
+      - CIVICVERSE_DATA_DIR=/data
       # Secrets should be injected via docker secrets in real prod
     ports:
       - "3003:3003" # API
       - "8080:8080" # WS
+      - "6881:6881/tcp" # WebTorrent peers
+      - "6881:6881/udp" # WebTorrent peers
     volumes:
       - ./data:/data
     healthcheck:
@@ -31,10 +34,10 @@ services:
 
   civic-frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile.prod
+      context: .
+      dockerfile: frontend/Dockerfile.prod
     container_name: civic_web
-    restart: always
+    restart: unless-stopped
     ports:
       - "80:80"
     depends_on:

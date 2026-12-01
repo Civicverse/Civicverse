@@ -19,7 +19,7 @@ Follow these step-by-step instructions to get Civicverse running locally from th
 ### 1. Prerequisites
 
 Ensure the following tools are installed on your machine:
-- **Node.js**: v18.x or v20.x ([Download Node.js](https://nodejs.org/))
+- **Node.js**: v22.x or newer ([Download Node.js](https://nodejs.org/)). Launch scripts and package commands verify this requirement.
 - **npm**: v9.x or higher (included with Node.js)
 - **Git**: ([Download Git](https://git-scm.com/))
 - *(Optional)* **Godot Engine 4.3+**: Required only if modifying or exporting the 3D Godot scene ([Download Godot](https://godotengine.org/))
@@ -55,9 +55,10 @@ Simply double-click the **`Civicverse`** shortcut on your Desktop (or `Civicvers
 - Automatically detects and verifies the Node.js runtime.
 - Automatically places a shortcut on your Desktop if not already present.
 - Automatically clears any stale port conflicts on ports `3000`, `3003`, and `8080`.
-- Launches the Backend API, Multiplayer Server, and Frontend simultaneously.
+- Launches the Backend API, Multiplayer Server, Vault media node, and Frontend simultaneously.
 - Opens your default web browser to `http://localhost:3000`.
 - Includes a live log console and system tray minimization.
+- Offers a Windows-login startup setting; it starts minimized when enabled.
 
 *(To recompile the executable from source on Windows: `npm run build:exe`)*
 
@@ -76,7 +77,7 @@ This uses `concurrently` to start both the backend services and the Vite fronten
 #### Method C: Manual Service-by-Service Startup
 If you want to run each service in its own terminal window for debugging:
 
-**Terminal 1 — Backend Services (API on 3003 & Multiplayer on 8080):**
+**Terminal 1 — Backend Services (API on 3003, Multiplayer on 8080, Vault Node):**
 ```bash
 npm run start:backend
 ```
@@ -94,6 +95,14 @@ To run containerized services:
 ```bash
 docker compose up --build
 ```
+
+For the production frontend/backend images:
+
+```bash
+docker compose -f docker-compose.prod.yml up --build
+```
+
+Both backend Compose configurations publish WebTorrent peer traffic on TCP and UDP port `6881`, in addition to the existing API (`3003`) and WebSocket (`8080`) ports.
 
 To stop:
 ```bash

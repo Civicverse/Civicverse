@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "prestart": "node ../scripts/check-node.cjs",
     "start": "node start.js",
     "api": "node index.js",
     "game": "node multiplayer-server.js",
     "build": "echo 'Build complete! No transpilation needed for backend JS.'",
     "postinstall": "node -e \"if (!process.env.CI && !process.env.GITHUB_ACTIONS) require('./setup-xmrig.js')\""
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
     "@civicverse/civic-foyer": "file:../packages/civic-foyer",
@@ -23,6 +27,9 @@
     "express-rate-limit": "^8.7.2",
     "helmet": "^8.1.0",
     "systeminformation": "^5.33.19",
+    "trystero": "^0.27.0",
+    "webtorrent": "^3.0.21",
+    "werift": "^0.29.1",
     "ws": "^8.22.1"
   }
 }

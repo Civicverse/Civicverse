@@ -1,0 +1,10 @@
+{
+  "name": "ip",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Civicverse's minimal safe compatibility shim for bittorrent-tracker",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test"
+  }
+}

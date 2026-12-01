@@ -9,9 +9,9 @@ export interface GraphicsPreset {
   shadowMapSize: number;
   antiAliasing: boolean;
   bloom: boolean;
-  rainCount: number;
-  rainOpacity: number;
+  fogDensity: number;
   fogBankCount: number;
+  cloudCount: number;
   puddleCount: number;
 }
 
@@ -20,45 +20,45 @@ const STORAGE_KEY = 'civicverse.graphics-quality.v1';
 export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
   low: {
     label: 'Low',
-    description: 'Handheld battery saver',
-    maxPixelRatio: 0.85,
-    minPixelRatio: 0.65,
+    description: 'Battery saver · lowest render cost',
+    maxPixelRatio: 0.75,
+    minPixelRatio: 0.55,
     shadows: false,
     shadowMapSize: 512,
     antiAliasing: false,
     bloom: false,
-    rainCount: 420,
-    rainOpacity: 0.13,
-    fogBankCount: 3,
-    puddleCount: 28
+    fogDensity: 0.0003,
+    fogBankCount: 0,
+    cloudCount: 3,
+    puddleCount: 24
   },
   medium: {
     label: 'Medium',
-    description: 'Balanced · recommended for ROG Ally',
-    maxPixelRatio: 1,
-    minPixelRatio: 0.78,
+    description: '60 FPS focus · recommended for handhelds',
+    maxPixelRatio: 0.9,
+    minPixelRatio: 0.6,
+    shadows: false,
+    shadowMapSize: 512,
+    antiAliasing: true,
+    bloom: false,
+    fogDensity: 0.00042,
+    fogBankCount: 2,
+    cloudCount: 6,
+    puddleCount: 56
+  },
+  high: {
+    label: 'High',
+    description: 'Enhanced lighting and atmosphere',
+    maxPixelRatio: 1.25,
+    minPixelRatio: 0.8,
     shadows: true,
     shadowMapSize: 1024,
     antiAliasing: true,
     bloom: true,
-    rainCount: 900,
-    rainOpacity: 0.22,
-    fogBankCount: 6,
-    puddleCount: 68
-  },
-  high: {
-    label: 'High',
-    description: 'Full effects for gaming PCs',
-    maxPixelRatio: 1.5,
-    minPixelRatio: 1,
-    shadows: true,
-    shadowMapSize: 2048,
-    antiAliasing: true,
-    bloom: true,
-    rainCount: 1800,
-    rainOpacity: 0.3,
-    fogBankCount: 10,
-    puddleCount: 120
+    fogDensity: 0.00058,
+    fogBankCount: 4,
+    cloudCount: 10,
+    puddleCount: 100
   }
 };
 

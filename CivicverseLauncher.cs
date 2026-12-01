@@ -7,6 +7,8 @@ using System.Windows.Forms;
 using System.Net;
 using System.Net.Sockets;
 using System.Collections.Generic;
+using Microsoft.Win32;
+using System.ComponentModel;
 
 namespace CivicverseLauncher
 {
@@ -18,6 +20,7 @@ namespace CivicverseLauncher
         private Process backendProcess;
         private Process multiplayerProcess;
         private Process frontendProcess;
+        private Process vaultNodeProcess;
         
         private NotifyIcon trayIcon;
         private ContextMenuStrip trayMenu;
@@ -35,18 +38,25 @@ namespace CivicverseLauncher
         private Button btnRestart;
         private Button btnToggleLogs;
         private Button btnExit;
+        private CheckBox chkAutoStart;
         
         private TextBox txtLogs;
         private System.Windows.Forms.Timer statusTimer;
         private bool isExiting = false;
         private bool browserOpened = false;
+        private bool updatingAutoStart = false;
 
-        public LauncherForm()
+        public LauncherForm(bool startMinimized)
         {
             LocateEnvironment();
             InitializeComponent();
+            ConfigureLoginStartup();
             EnsureDesktopShortcut();
             StartServices();
+            if (startMinimized)
+            {
+                this.Shown += (s, e) => this.BeginInvoke(new Action(() => this.WindowState = FormWindowState.Minimized));
+            }
         }
 
         private void InitializeComponent()
@@ -136,7 +146,7 @@ namespace CivicverseLauncher
             // Action Buttons Panel
             Panel pnlButtons = new Panel();
             pnlButtons.Dock = DockStyle.Top;
-            pnlButtons.Height = 60;
+            pnlButtons.Height = 84;
             pnlButtons.Padding = new Padding(20, 5, 20, 10);
             this.Controls.Add(pnlButtons);
 
@@ -195,6 +205,13 @@ namespace CivicverseLauncher
             btnExit.Click += (s, e) => { isExiting = true; this.Close(); };
             pnlButtons.Controls.Add(btnExit);
 
+            chkAutoStart = new CheckBox();
+            chkAutoStart.Text = "Start Civicverse at Windows login (minimized)";
+            chkAutoStart.AutoSize = true;
+            chkAutoStart.ForeColor = Color.FromArgb(203, 213, 225);
+            chkAutoStart.Location = new Point(20, 50);
+            pnlButtons.Controls.Add(chkAutoStart);
+
             // Log Console
             txtLogs = new TextBox();
             txtLogs.Dock = DockStyle.Fill;
@@ -230,6 +247,10 @@ namespace CivicverseLauncher
 
             this.FormClosing += LauncherForm_FormClosing;
             this.Resize += LauncherForm_Resize;
+            chkAutoStart.CheckedChanged += (s, e) =>
+            {
+                if (!updatingAutoStart) SetLoginStartup(chkAutoStart.Checked);
+            };
         }
 
         private Label CreateServiceCard(string title, string endpoint, string initialStatus)
@@ -372,8 +393,122 @@ namespace CivicverseLauncher
             }
         }
 
+        private void ConfigureLoginStartup()
+        {
+            try
+            {
+                bool hasValue;
+                bool enabled;
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                {
+                    if (key == null) throw new InvalidOperationException("Could not open the Windows startup registry key.");
+                    object currentValue = key.GetValue("Civicverse");
+                    hasValue = currentValue != null;
+                    enabled = !hasValue || string.Equals(
+                        Convert.ToString(currentValue),
+                        GetLoginStartupCommand(),
+                        StringComparison.OrdinalIgnoreCase);
+                }
+
+                updatingAutoStart = true;
+                chkAutoStart.Checked = enabled;
+                updatingAutoStart = false;
+                if (!hasValue && enabled) SetLoginStartup(true);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                DisableLoginStartupControl(ex);
+            }
+            catch (System.Security.SecurityException ex)
+            {
+                DisableLoginStartupControl(ex);
+            }
+            catch (IOException ex)
+            {
+                DisableLoginStartupControl(ex);
+            }
+            catch (InvalidOperationException ex)
+            {
+                DisableLoginStartupControl(ex);
+            }
+        }
+
+        private string GetLoginStartupCommand()
+        {
+            return "\"" + Application.ExecutablePath + "\" --minimized";
+        }
+
+        private void SetLoginStartup(bool enabled)
+        {
+            try
+            {
+                if (enabled)
+                {
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                    {
+                        if (key == null) throw new InvalidOperationException("Could not open the Windows startup registry key.");
+                        key.SetValue("Civicverse", GetLoginStartupCommand(), RegistryValueKind.String);
+                    }
+                }
+                else
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                    {
+                        if (key != null) key.DeleteValue("Civicverse", false);
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                RestoreLoginStartupSetting(enabled, ex);
+            }
+            catch (System.Security.SecurityException ex)
+            {
+                RestoreLoginStartupSetting(enabled, ex);
+            }
+            catch (IOException ex)
+            {
+                RestoreLoginStartupSetting(enabled, ex);
+            }
+            catch (InvalidOperationException ex)
+            {
+                RestoreLoginStartupSetting(enabled, ex);
+            }
+        }
+
+        private void RestoreLoginStartupSetting(bool failedValue, Exception error)
+        {
+            updatingAutoStart = true;
+            chkAutoStart.Checked = !failedValue;
+            updatingAutoStart = false;
+            AppendLog("[AUTOSTART] Could not update Windows login startup: " + error.Message);
+            MessageBox.Show(
+                "Could not update the Windows login startup setting:\n\n" + error.Message,
+                "Civicverse Startup Setting",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+
+        private void DisableLoginStartupControl(Exception error)
+        {
+            chkAutoStart.Enabled = false;
+            AppendLog("[AUTOSTART] Windows login startup is unavailable: " + error.Message);
+        }
+
         private void StartServices()
         {
+            if (!CheckNodeRuntime())
+            {
+                lblStatus.Text = "● Node.js 22+ required";
+                lblStatus.ForeColor = Color.FromArgb(248, 113, 113);
+                MessageBox.Show(
+                    "Civicverse requires Node.js 22 or newer for its P2P services. Install the current LTS release and restart the launcher.",
+                    "Unsupported Node.js Version",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return;
+            }
+
             KillExistingPortProcesses(new int[] { 3000, 3003, 8080 });
 
             Thread t = new Thread(() =>
@@ -396,7 +531,14 @@ namespace CivicverseLauncher
                         multiplayerProcess = StartNodeProcess(mpScript, "Multiplayer Server", Path.Combine(repoDir, "backend"));
                     }
 
-                    // 3. Start Frontend (Port 3000)
+                    // 3. Start the persistent Vault media seeder.
+                    string vaultNodeScript = Path.Combine(repoDir, "backend", "services", "vault-node.js");
+                    if (File.Exists(vaultNodeScript))
+                    {
+                        vaultNodeProcess = StartNodeProcess(vaultNodeScript, "Vault Node", Path.Combine(repoDir, "backend"));
+                    }
+
+                    // 4. Start Frontend (Port 3000)
                     string frontendDir = Path.Combine(repoDir, "frontend");
                     string viteCli = Path.Combine(repoDir, "node_modules", "vite", "bin", "vite.js");
                     if (File.Exists(viteCli))
@@ -417,6 +559,51 @@ namespace CivicverseLauncher
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        private bool CheckNodeRuntime()
+        {
+            try
+            {
+                ProcessStartInfo info = new ProcessStartInfo();
+                info.FileName = nodeExe;
+                info.Arguments = "--version";
+                info.UseShellExecute = false;
+                info.RedirectStandardOutput = true;
+                info.CreateNoWindow = true;
+
+                using (Process process = Process.Start(info))
+                {
+                    if (process == null || !process.WaitForExit(5000))
+                    {
+                        if (process != null && !process.HasExited) process.Kill();
+                        AppendLog("[ERROR] Node.js version check timed out.");
+                        return false;
+                    }
+
+                    string version = process.StandardOutput.ReadToEnd().Trim();
+                    if (version.StartsWith("v", StringComparison.OrdinalIgnoreCase)) version = version.Substring(1);
+                    string[] parts = version.Split('.');
+                    int majorVersion;
+                    if (process.ExitCode != 0 || parts.Length == 0 ||
+                        !int.TryParse(parts[0], out majorVersion) || majorVersion < 22)
+                    {
+                        AppendLog("[ERROR] Node.js 22 or newer is required; found " + version + ".");
+                        return false;
+                    }
+                    return true;
+                }
+            }
+            catch (Win32Exception ex)
+            {
+                AppendLog("[ERROR] Could not start Node.js: " + ex.Message);
+                return false;
+            }
+            catch (InvalidOperationException ex)
+            {
+                AppendLog("[ERROR] Could not verify Node.js: " + ex.Message);
+                return false;
+            }
         }
 
         private Process StartNodeProcess(string scriptPath, string name, string workDir, string extraArgs = "")
@@ -566,6 +753,7 @@ namespace CivicverseLauncher
                 if (backendProcess != null && !backendProcess.HasExited) { backendProcess.Kill(); backendProcess.Dispose(); backendProcess = null; }
                 if (multiplayerProcess != null && !multiplayerProcess.HasExited) { multiplayerProcess.Kill(); multiplayerProcess.Dispose(); multiplayerProcess = null; }
                 if (frontendProcess != null && !frontendProcess.HasExited) { frontendProcess.Kill(); frontendProcess.Dispose(); frontendProcess = null; }
+                if (vaultNodeProcess != null && !vaultNodeProcess.HasExited) { vaultNodeProcess.Kill(); vaultNodeProcess.Dispose(); vaultNodeProcess = null; }
             }
             catch { }
 
@@ -698,13 +886,15 @@ namespace CivicverseLauncher
         }
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
             try
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new LauncherForm());
+                bool startMinimized = Array.Exists(args, argument =>
+                    string.Equals(argument, "--minimized", StringComparison.OrdinalIgnoreCase));
+                Application.Run(new LauncherForm(startMinimized));
             }
             catch (Exception ex)
             {
