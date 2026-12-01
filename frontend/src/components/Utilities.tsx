@@ -18,12 +18,13 @@ export const LoadingSpinner: React.FC<{ size?: 'sm' | 'md' | 'lg' }> = ({
   )
 }
 
-export const GradientOrb: React.FC<{ delay?: number; size?: number }> = ({
+export const GradientOrb: React.FC<{ delay?: number; size?: number; className?: string }> = ({
   delay = 0,
   size = 100,
+  className = '',
 }) => (
   <div
-    className="absolute rounded-full opacity-30 pointer-events-none"
+    className={`absolute rounded-full opacity-30 pointer-events-none ${className}`}
     style={{
       width: size,
       height: size,

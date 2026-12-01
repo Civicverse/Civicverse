@@ -1,40 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Images, RefreshCw, X } from 'lucide-react';
-import { useGameStore } from '../store/gameStore';
-import { fetchGalleryArtworks, type GalleryArtwork } from '../services/gallery';
-import { socialService } from '../services/social';
-
-async function compressArtwork(file: File): Promise<string> {
-  const imageUrl = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error('The selected artwork could not be decoded.'));
-      image.src = imageUrl;
-    });
-
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Image processing is unavailable in this browser.');
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-    const encodedBytes = Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
-    if (encodedBytes > 6 * 1024 * 1024) {
-      throw new Error('This artwork is still larger than the 6 MB upload limit after compression.');
-    }
-    return dataUrl;
-  } finally {
-    URL.revokeObjectURL(imageUrl);
-  }
-}
+import { ArrowLeft, Images, RefreshCw, X } from 'lucide-react';
+import { fetchGalleryArtworks, GALLERY_FEED_ERROR_COPY, type GalleryArtwork } from '../services/gallery';
 
 interface GalleryPageProps {
   onClose?: () => void;
@@ -42,13 +9,10 @@ interface GalleryPageProps {
 
 export default function GalleryPage({ onClose }: GalleryPageProps) {
   const navigate = useNavigate();
-  const user = useGameStore(state => state.user);
   const [artworks, setArtworks] = useState<GalleryArtwork[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [feedError, setFeedError] = useState('');
-  const [uploadError, setUploadError] = useState('');
-  const [uploading, setUploading] = useState(false);
   const [selectedArtwork, setSelectedArtwork] = useState<GalleryArtwork | null>(null);
 
   const loadArtworks = useCallback(async (background = false) => {
@@ -76,42 +40,6 @@ export default function GalleryPage({ onClose }: GalleryPageProps) {
       window.removeEventListener('civicverse:gallery-artworks-updated', refresh);
     };
   }, [loadArtworks]);
-
-  const uploadArtwork = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    setUploadError('');
-    if (!file) return;
-    if (!user?.civicId) {
-      setUploadError('Sign in with a Civic ID to upload artwork.');
-      return;
-    }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setUploadError('Choose a JPG, PNG, or WebP image.');
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      setUploadError('Choose an image smaller than 20 MB.');
-      return;
-    }
-
-    setUploading(true);
-    try {
-      const dataUrl = await compressArtwork(file);
-      const title = file.name.replace(/\.[^.]+$/, '').trim() || 'Gallery artwork';
-      await socialService.post(`Gallery artwork: ${title}`, {
-        name: file.name,
-        mimeType: 'image/jpeg',
-        dataUrl
-      });
-      window.dispatchEvent(new Event('civicverse:gallery-artworks-updated'));
-      await loadArtworks(true);
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'The artwork could not be uploaded.');
-    } finally {
-      setUploading(false);
-    }
-  };
 
   return (
     <main className={`${onClose ? 'fixed inset-0 z-[70] overflow-y-auto' : 'min-h-screen'} bg-[#070b14] text-white`}>
@@ -154,30 +82,20 @@ export default function GalleryPage({ onClose }: GalleryPageProps) {
             <p className="mb-2 text-xs font-black uppercase tracking-[0.24em] text-fuchsia-200">Community art channel</p>
             <h2 className="text-2xl font-black">A living collection from the city</h2>
             <p className="mt-2 max-w-2xl text-sm text-slate-300">
-              Shared community images and CivicWatch photos appear here and on the walls inside the Gallery building.
+              Artwork uploaded from the Vault and CivicWatch photos are displayed here and throughout the Gallery building.
             </p>
           </div>
-          <label className={`flex cursor-pointer items-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${uploading ? 'cursor-wait bg-slate-700 text-slate-300' : 'bg-fuchsia-400 text-slate-950 hover:bg-fuchsia-300'}`}>
-            <ImagePlus className="h-5 w-5" />
-            {uploading ? 'Uploading artwork…' : 'Upload artwork'}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={event => void uploadArtwork(event)}
-              disabled={uploading || !user?.civicId}
-              className="sr-only"
-              aria-label="Upload artwork"
-            />
-          </label>
         </div>
 
-        {!user?.civicId && (
-          <p className="mb-5 rounded-lg border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">
-            Sign in with a Civic ID to upload art. The public gallery remains viewable.
-          </p>
+        {feedError && (
+          <div role="status" className="mb-5 rounded-lg border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">
+            <p>{GALLERY_FEED_ERROR_COPY}</p>
+            <details className="mt-2 text-xs text-amber-100/70">
+              <summary className="cursor-pointer">Technical details</summary>
+              <p className="mt-1 break-words">{feedError}</p>
+            </details>
+          </div>
         )}
-        {uploadError && <p role="alert" className="mb-5 rounded-lg border border-rose-300/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">{uploadError}</p>}
-        {feedError && <p role="status" className="mb-5 rounded-lg border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">{feedError}</p>}
 
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-black uppercase tracking-[0.2em] text-slate-200">Artwork on display</h2>
@@ -206,7 +124,7 @@ export default function GalleryPage({ onClose }: GalleryPageProps) {
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.025] px-5 py-14 text-center">
-            <ImagePlus className="mx-auto h-9 w-9 text-fuchsia-200/70" />
+            <Images className="mx-auto h-9 w-9 text-fuchsia-200/70" />
             <h3 className="mt-3 font-bold">The walls are waiting</h3>
             <p className="mt-1 text-sm text-slate-400">Upload an image or share a photo through CivicWatch to add the first piece.</p>
           </div>

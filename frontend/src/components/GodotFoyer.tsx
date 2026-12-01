@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useGameStore, type CharacterConfig } from '../store/gameStore';
 import { useNavigate } from 'react-router-dom';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass';
-import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { 
   Shield, 
   ChevronDown, 
@@ -28,11 +28,14 @@ import {
 import { getRestoredUserBroadcastVideos } from '../services/mediaService';
 import { fetchGalleryArtworks } from '../services/gallery';
 import { GRAPHICS_PRESETS, getGraphicsQuality, type GraphicsQuality } from '../lib/gameGraphics';
+import { getMidwestEnvironment, type MidwestEnvironment } from '../lib/midwestEnvironment';
 import { areCharacterConfigsEqual } from '../lib/characterSpecies';
 import {
   mergeGamepadInputs,
   getGamepadMoveStick,
+  getKeyboardMoveStick,
   normalizeGamepadStick,
+  readConnectedGamepads,
   selectActiveGamepad,
   getTouchControlsEnabled,
   isPhoneOrTabletWithTouch,
@@ -87,8 +90,8 @@ function readLobbyLoadout(storageKey: string): LobbyLoadout {
 }
 
 function getConnectedGamepadName(): string {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return '';
-  return selectActiveGamepad(navigator.getGamepads())?.id || '';
+  const gamepads = readConnectedGamepads();
+  return gamepads ? selectActiveGamepad(gamepads)?.id || '' : '';
 }
 
 const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
@@ -114,6 +117,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const [touchControlsEnabled, setTouchControlsEnabled] = useState(getTouchControlsEnabled);
   const [performanceFps, setPerformanceFps] = useState(0);
   const [renderScale, setRenderScale] = useState(1);
+  const [environmentDisplay, setEnvironmentDisplay] = useState<MidwestEnvironment>(() => getMidwestEnvironment());
   const [aaMode, setAaMode] = useState<'off' | 'smaa'>(() => GRAPHICS_PRESETS[getGraphicsQuality()].antiAliasing ? 'smaa' : 'off');
   const [pixelCap, setPixelCap] = useState<number>(() => GRAPHICS_PRESETS[getGraphicsQuality()].maxPixelRatio);
   const pixelCapRef = useRef(pixelCap);
@@ -158,7 +162,16 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const [tipSuccess, setTipSuccess] = useState('');
   const [selectedBillboardStory, setSelectedBillboardStory] = useState<BillboardStory | null>(null);
   const activeSlotRef = useRef<number>(savedLoadout.weaponSlot);
+  const updateWeaponSlotRef = useRef<((slot: number) => void) | null>(null);
   const cameraModeRef = useRef<'3RD' | '1ST'>(savedLoadout.cameraMode);
+  const requestWeaponSlotChange = (slot: number) => {
+    const updateWeaponSlot = updateWeaponSlotRef.current;
+    if (!updateWeaponSlot) {
+      console.error('[GodotFoyer] Weapon controls are not ready.');
+      return;
+    }
+    updateWeaponSlot(slot);
+  };
 
   useEffect(() => {
     try {
@@ -195,11 +208,21 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
   // Initialize and synchronize multiplayer connection
   useEffect(() => {
-    const uninit = useMultiplayerStore.getState().initialize(user?.username || 'Citizen', user?.character, user?.civicId);
+    let active = true;
+    let uninit: (() => void) | undefined;
+
+    // Let StrictMode discard its first development-only mount before opening connections.
+    void Promise.resolve().then(() => {
+      if (active) {
+        uninit = useMultiplayerStore.getState().initialize(user?.username || 'Citizen', user?.character, user?.civicId);
+      }
+    });
+
     return () => {
-      if (typeof uninit === 'function') uninit();
+      active = false;
+      uninit?.();
     };
-  }, [user?.username, user?.character]);
+  }, [user?.username, user?.character, user?.civicId]);
 
   useEffect(() => {
     useMultiplayerStore.getState().setIdentity(user?.username || 'Citizen', user?.character, user?.civicId);
@@ -303,9 +326,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Reduce exposure to avoid HDR clipping and shimmering
-    renderer.toneMappingExposure = 1.35;
-    // Use physically correct light intensity scaling to avoid extreme per-light values
-    renderer.physicallyCorrectLights = true;
+    renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     rendererRef.current = renderer;
@@ -316,9 +337,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(containerRef.current.clientWidth, containerRef.current.clientHeight), 0.9, 0.4, 0.1);
-    bloomPass.threshold = 0.78;
+    bloomPass.threshold = 0.9;
     bloomPass.enabled = initialPreset.bloom;
-    bloomPass.strength = 0.16;
+    bloomPass.strength = 0.08;
     bloomPass.radius = 0.28;
     composer.addPass(bloomPass);
     // Use SMAA for superior AA with less blurring than FXAA
@@ -372,28 +393,29 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     smaaPass.enabled = initialPreset.antiAliasing;
     } catch (e) {}
 
-    const moonLight = new THREE.DirectionalLight(0xdce6f4, 3.0);
-    moonLight.position.set(-120, 240, 180);
-    moonLight.castShadow = true;
-    // Reduce shadow map size to reduce aliasing artifacts and improve stability
-    moonLight.shadow.mapSize.width = initialPreset.shadowMapSize;
-    moonLight.shadow.mapSize.height = initialPreset.shadowMapSize;
+    const dayNightLight = new THREE.DirectionalLight(0xffdfbb, 1.8);
+    dayNightLight.position.set(-120, 240, 180);
+    dayNightLight.castShadow = initialPreset.shadows;
+    dayNightLight.shadow.mapSize.width = initialPreset.shadowMapSize;
+    dayNightLight.shadow.mapSize.height = initialPreset.shadowMapSize;
     // Small bias to reduce shadow acne and shimmering when moving
-    moonLight.shadow.bias = -0.00015;
-    moonLight.shadow.normalBias = 0.04;
-    moonLight.shadow.camera.left = -230;
-    moonLight.shadow.camera.right = 230;
-    moonLight.shadow.camera.top = 230;
-    moonLight.shadow.camera.bottom = -230;
-    moonLight.shadow.camera.near = 0.5;
-    moonLight.shadow.camera.far = 900;
-    moonLight.shadow.camera.updateProjectionMatrix();
-    scene.add(moonLight);
-    const cyanAmbient = new THREE.DirectionalLight(0x8dbaff, 1.15);
+    dayNightLight.shadow.bias = -0.00015;
+    dayNightLight.shadow.normalBias = 0.04;
+    dayNightLight.shadow.camera.left = -230;
+    dayNightLight.shadow.camera.right = 230;
+    dayNightLight.shadow.camera.top = 230;
+    dayNightLight.shadow.camera.bottom = -230;
+    dayNightLight.shadow.camera.near = 0.5;
+    dayNightLight.shadow.camera.far = 900;
+    dayNightLight.shadow.camera.updateProjectionMatrix();
+    scene.add(dayNightLight);
+    const cyanAmbient = new THREE.DirectionalLight(0x8dbaff, 0.4);
     cyanAmbient.position.set(180, 110, -120);
     scene.add(cyanAmbient);
-    scene.add(new THREE.HemisphereLight(0x8796d8, 0x28213c, 2.4));
-    scene.add(new THREE.AmbientLight(0x53648f, 1.2));
+    const hemisphereLight = new THREE.HemisphereLight(0x8796d8, 0x28213c, 1.1);
+    scene.add(hemisphereLight);
+    const ambientLight = new THREE.AmbientLight(0x53648f, 0.5);
+    scene.add(ambientLight);
 
     // ========================================================
     // HIGH-FIDELITY DETAILED HUMAN CHARACTER & 3D WEAPON
@@ -404,20 +426,22 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       const quality = (event as CustomEvent<GraphicsQuality>).detail;
       if (!quality || !GRAPHICS_PRESETS[quality]) return;
       const preset = GRAPHICS_PRESETS[quality];
+      activeQuality = quality;
       minPixelRatioRef.current = preset.minPixelRatio;
       applyPixelCap(preset.maxPixelRatio);
       applyAAMode(preset.antiAliasing ? 'smaa' : 'off');
       bloomPass.enabled = preset.bloom;
       sceneFog.density = preset.fogDensity;
       renderer.shadowMap.enabled = preset.shadows;
-      moonLight.castShadow = preset.shadows;
-      if (moonLight.shadow.map) {
-        moonLight.shadow.map.dispose();
-        moonLight.shadow.map = null;
+      dayNightLight.castShadow = preset.shadows;
+      if (dayNightLight.shadow.map) {
+        dayNightLight.shadow.map.dispose();
+        dayNightLight.shadow.map = null;
       }
-      moonLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
-      moonLight.shadow.camera.updateProjectionMatrix();
+      dayNightLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      dayNightLight.shadow.camera.updateProjectionMatrix();
       applyCityGraphicsQuality(cityAnimationHandles, quality);
+      applyEnvironmentLighting(activeEnvironment);
     };
     window.addEventListener('civicverse:graphics-quality-change', onGraphicsQualityChange);
     const refreshCivicWatchMedia = async () => {
@@ -566,6 +590,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     const playerGroup = new THREE.Group();
     playerGroup.position.set(0, 0, 20);
+    const playerFillLight = new THREE.PointLight(0xfff2d9, 14, 22, 2);
+    playerFillLight.position.set(0, 1.8, 0);
+    playerGroup.add(playerFillLight);
     galleryArtworkRefreshTimer = window.setInterval(() => {
       const { x, z } = cityAnimationHandles.galleryInterior;
       if (Math.hypot(playerGroup.position.x - x, playerGroup.position.z - z) < 70) {
@@ -597,7 +624,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       group: THREE.Group;
       mesh: THREE.Group;
       weapon: THREE.Group;
+      weaponModel: THREE.Group;
       muzzle: THREE.PointLight;
+      weaponSlot: number;
+      weaponGrip: THREE.Vector3;
       character: FoyerCharacterInstance | null;
       lastShotAt: number;
       nametag: THREE.Sprite;
@@ -614,24 +644,19 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const remoteChatBubbles = new Map<string, ChatBubble>();
     const latestNearbyMessages = new Map<string, ReturnType<typeof useMultiplayerStore.getState>['chatHistory'][number]>();
     let lastNearbyMessageRefresh = 0;
-    const remoteWeaponGrip = new THREE.Vector3(0, -0.13, 0.08);
     const fallbackWeaponGrip = new THREE.Vector3(0.045, -0.13, 0.16);
     const weaponHandPosition = new THREE.Vector3();
     const weaponGripOffset = new THREE.Vector3();
 
     const makeRemoteWeapon = () => {
       const weapon = new THREE.Group();
-      const dark = new THREE.MeshStandardMaterial({ color: 0x1a2430, metalness: 0.72, roughness: 0.3 });
-      const trim = new THREE.MeshStandardMaterial({ color: 0x00d9ff, emissive: 0x00d9ff, emissiveIntensity: 0.8, metalness: 0.45, roughness: 0.28 });
-      const part = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); weapon.add(mesh); return mesh; };
-      part(new THREE.BoxGeometry(0.12, 0.13, 0.48), dark, 0, 0, 0);
-      part(new THREE.CylinderGeometry(0.025, 0.03, 0.52, 10), dark, 0, 0.015, -0.43).rotation.x = Math.PI / 2;
-      part(new THREE.BoxGeometry(0.08, 0.2, 0.1), dark, 0, -0.13, 0.08);
-      part(new THREE.BoxGeometry(0.1, 0.18, 0.12), trim, 0, -0.12, 0.22);
+      const weaponModel = new THREE.Group();
+      weapon.add(weaponModel);
       const muzzle = new THREE.PointLight(0x00d9ff, 0, 4, 2);
-      muzzle.position.set(0, 0, -0.72); weapon.add(muzzle);
+      muzzle.position.set(0, 0, -0.45);
+      weapon.add(muzzle);
       weapon.position.set(0.4, 1.3, -0.4);
-      return { weapon, muzzle };
+      return { weapon, weaponModel, muzzle };
     };
     const attachRemoteCharacter = (
       playerId: string,
@@ -760,6 +785,16 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     weaponGroup.add(slotWeaponParts);
     const weaponModelsBySlot = new Map<number, FoyerWeaponModel>();
     let weaponMuzzleOffset = 0.9;
+    const setRemoteWeaponSlot = (remote: RemotePlayerVisual, slot: number) => {
+      const safeSlot = Math.min(8, Math.max(1, Math.round(slot)));
+      const weaponModel = weaponModelsBySlot.get(safeSlot);
+      remote.weaponSlot = safeSlot;
+      remote.weaponModel.clear();
+      remote.weaponGrip.copy(weaponModel?.primaryGrip ?? fallbackWeaponGrip);
+      if (!weaponModel) return;
+      remote.weaponModel.add(weaponModel.model.clone(true));
+      remote.muzzle.position.z = -weaponModel.muzzleOffset;
+    };
     const firstPersonArms = createFirstPersonArms();
     firstPersonArms.root.visible = false;
     weaponGroup.add(firstPersonArms.root);
@@ -913,6 +948,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         return;
       }
 
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+        canvasElement.focus({ preventScroll: true });
+      }
+
       if (e.code === 'KeyE' || e.code === 'KeyZ') {
         e.preventDefault();
         if (e.repeat) return;
@@ -1005,6 +1045,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     const onKeyUp = (e: KeyboardEvent) => {
       keys[e.code] = false;
+    };
+
+    const onCanvasPointerDown = () => {
+      canvasElement.focus({ preventScroll: true });
+      setGamepadName(getConnectedGamepadName());
+      readConnectedGamepads();
     };
 
     // ========================================================
@@ -1168,9 +1214,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       effect.coreBeam.position.y = distance / 2;
       effect.coreBeam.scale.set(coreRadius, distance, coreRadius);
       effect.bolt.scale.setScalar(slot === 3 || slot === 8 ? 0.18 : 0.11);
-      effect.boltGlow.material.color.setHex(color);
+      setMaterialColor(effect.boltGlow.material, color);
       effect.boltGlow.scale.setScalar(slot === 3 || slot === 8 ? 0.34 : 0.23);
-      effect.flash.material.color.setHex(color);
+      setMaterialColor(effect.flash.material, color);
       effect.flash.scale.setScalar(0.2);
       effect.impactGroup.position.y = distance;
       effect.impactGroup.visible = false;
@@ -1182,6 +1228,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     let lastShotAt = 0;
     let weaponRecoil = 0;
 
+    const setMaterialColor = (material: THREE.Material | THREE.Material[], color: number) => {
+      const materials = Array.isArray(material) ? material : [material];
+      materials.forEach(item => {
+        if ('color' in item && item.color instanceof THREE.Color) item.color.setHex(color);
+      });
+    };
     const updateWeaponSlot = (newSlot: number, playSwapSound = true) => {
       activeSlotRef.current = newSlot;
       setActiveWeaponSlot(newSlot);
@@ -1253,11 +1305,16 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         }
       } catch (e) {}
     };
+    updateWeaponSlotRef.current = updateWeaponSlot;
     updateWeaponSlot(activeSlotRef.current, false);
     void loadFoyerWeaponModels().then(models => {
       if (sceneDisposed) return;
       models.forEach(model => weaponModelsBySlot.set(model.slot, model));
       updateWeaponSlot(activeSlotRef.current, false);
+      const currentPlayers = useMultiplayerStore.getState().players;
+      remoteMeshes.forEach((remote, playerId) => {
+        setRemoteWeaponSlot(remote, currentPlayers.get(playerId)?.weaponSlot ?? 1);
+      });
     }).catch(error => {
       console.error('[GodotFoyer] Could not load the licensed weapon models; using the local fallback.', error);
     });
@@ -1434,12 +1491,13 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     };
 
     canvasElement.addEventListener('mousedown', onCanvasMouseDown);
+    canvasElement.addEventListener('pointerdown', onCanvasPointerDown);
     canvasElement.addEventListener('contextmenu', onCanvasContextMenu);
     canvasElement.addEventListener('wheel', onCanvasWheel, { passive: false });
 
     window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('mouseup', onWindowMouseUp);
     window.addEventListener('blur', onWindowBlur);
     document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -1467,6 +1525,55 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     const movementRotation = new THREE.Quaternion();
     const cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     const centerAim = new THREE.Vector2(0, 0);
+    let activeQuality = initialQuality;
+    let activeEnvironment = getMidwestEnvironment();
+    let lastEnvironmentUpdate = Number.NEGATIVE_INFINITY;
+    const nightSkyColor = new THREE.Color(0x07111f);
+    const daySkyColor = new THREE.Color(0x91bbd8);
+    const twilightSkyColor = new THREE.Color(0xe2b58b);
+    const overcastSkyColor = new THREE.Color(0x727d89);
+    const nightLightColor = new THREE.Color(0x8eaedc);
+    const dayLightColor = new THREE.Color(0xfff0d7);
+    const nightAmbientColor = new THREE.Color(0x29384a);
+    const dayAmbientColor = new THREE.Color(0x7d8790);
+    const skyColor = new THREE.Color();
+    const applyEnvironmentLighting = (environment: MidwestEnvironment) => {
+      const sunAngle = ((environment.hour - 12) / 12) * Math.PI;
+      const sunHeight = Math.max(0, Math.sin(((environment.hour - 6) / 12) * Math.PI));
+      dayNightLight.position.set(
+        Math.cos(sunAngle) * 230,
+        18 + sunHeight * 220,
+        Math.sin(sunAngle) * 230
+      );
+      dayNightLight.color.lerpColors(nightLightColor, dayLightColor, environment.daylight);
+      dayNightLight.intensity =
+        (0.25 + environment.daylight * 3.6) * (1 - environment.cloudCover * 0.2);
+      dayNightLight.castShadow = activeQuality !== 'low' && environment.daylight > 0.14;
+
+      hemisphereLight.color.lerpColors(nightLightColor, daySkyColor, environment.daylight);
+      hemisphereLight.groundColor.lerpColors(nightAmbientColor, dayAmbientColor, environment.daylight);
+      hemisphereLight.intensity = 1.05 + environment.daylight * 0.95;
+      ambientLight.color.lerpColors(nightAmbientColor, dayAmbientColor, environment.daylight);
+      ambientLight.intensity = 0.72 + environment.daylight * 0.72;
+      cyanAmbient.intensity = 0.08 + (1 - environment.daylight) * 0.24;
+      playerFillLight.intensity = 2.0 + (1 - environment.daylight) * 12;
+
+      skyColor.copy(nightSkyColor).lerp(daySkyColor, environment.daylight);
+      skyColor.lerp(twilightSkyColor, environment.twilight * 0.52);
+      skyColor.lerp(overcastSkyColor, environment.cloudCover * 0.42);
+      if (environment.weather === 'thunderstorm') skyColor.multiplyScalar(0.78);
+      if (scene.background instanceof THREE.Color) scene.background.copy(skyColor);
+      sceneFog.color.copy(skyColor).lerp(overcastSkyColor, 0.12);
+
+      const fogMultiplier =
+        environment.weather === 'fog' ? 3.2 :
+        environment.weather === 'thunderstorm' ? 2.0 :
+        environment.weather === 'rain' || environment.weather === 'snow' ? 1.55 :
+        environment.weather === 'overcast' ? 1.25 : 1;
+      sceneFog.density = GRAPHICS_PRESETS[activeQuality].fogDensity * fogMultiplier;
+      renderer.toneMappingExposure = 1.04 + environment.daylight * 0.16;
+    };
+    applyEnvironmentLighting(activeEnvironment);
     renderScaleRef.current = renderer.getPixelRatio();
 
     let animate: (timestamp?: number) => void;
@@ -1491,6 +1598,19 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       try {
         const delta = clock.getDelta();
         const elapsed = clock.getElapsedTime();
+        if (elapsed - lastEnvironmentUpdate >= 0.5) {
+          activeEnvironment = getMidwestEnvironment();
+          applyEnvironmentLighting(activeEnvironment);
+          setEnvironmentDisplay(previous =>
+            previous.timeLabel === activeEnvironment.timeLabel &&
+            previous.weather === activeEnvironment.weather &&
+            previous.temperatureC === activeEnvironment.temperatureC &&
+            previous.season === activeEnvironment.season
+              ? previous
+              : activeEnvironment
+          );
+          lastEnvironmentUpdate = elapsed;
+        }
         if (!galleryArtworksLoaded && elapsed - lastGalleryProximityCheck > 1) {
           lastGalleryProximityCheck = elapsed;
           const { x, z } = cityAnimationHandles.galleryInterior;
@@ -1498,9 +1618,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             void refreshGalleryArtworks();
           }
         }
-        const gamepad = typeof navigator.getGamepads === 'function'
-          ? mergeGamepadInputs(navigator.getGamepads())
-          : undefined;
+        const connectedGamepads = readConnectedGamepads();
+        const gamepad = connectedGamepads ? mergeGamepadInputs(connectedGamepads) : undefined;
         const leftStick = getGamepadMoveStick(gamepad);
         const rightStick = normalizeGamepadStick(gamepad?.axes[2], gamepad?.axes[3], 0.12);
         const gamepadButton = (index: number) => gamepad?.buttons[index];
@@ -1636,17 +1755,16 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           fpsSampleStart = elapsed;
           fpsSampleFrames = 0;
         }
-        updateCityAnimation(cityAnimationHandles, elapsed, playerGroup.position, delta);
+        updateCityAnimation(cityAnimationHandles, elapsed, playerGroup.position, delta, activeEnvironment);
         // 2. Pedestrian movement and vehicle controls
+        const keyboardMove = getKeyboardMoveStick(keys);
         const moveX = THREE.MathUtils.clamp(
-          Number(keys['KeyD'] || keys['ArrowRight']) - Number(keys['KeyA'] || keys['ArrowLeft']) +
-            touchInput.moveX + leftStick.x,
+          keyboardMove.x + touchInput.moveX + leftStick.x,
           -1,
           1
         );
         const moveY = THREE.MathUtils.clamp(
-          Number(keys['KeyS'] || keys['ArrowDown']) - Number(keys['KeyW'] || keys['ArrowUp']) +
-            touchInput.moveY + leftStick.y,
+          keyboardMove.y + touchInput.moveY + leftStick.y,
           -1,
           1
         );
@@ -1786,7 +1904,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           }
           isMoving = velocity.lengthSq() > 0.16;
         }
-
         localCharacter?.setMoving(isMoving);
         localCharacter?.update(delta);
 
@@ -1801,7 +1918,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           useMultiplayerStore.getState().updatePosition(
             { x: playerGroup.position.x, y: playerGroup.position.y, z: playerGroup.position.z },
             { x: 0, y: playerGroup.rotation.y, z: 0 },
-            isMoving
+            isMoving,
+            activeSlotRef.current
           );
           lastMoveBroadcast = nowMs;
         }
@@ -1860,7 +1978,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               group: grp,
               mesh: m,
               weapon: remoteWeaponParts.weapon,
+              weaponModel: remoteWeaponParts.weaponModel,
               muzzle: remoteWeaponParts.muzzle,
+              weaponSlot: 0,
+              weaponGrip: fallbackWeaponGrip.clone(),
               character: null,
               lastShotAt: 0,
               nametag: tag,
@@ -1871,6 +1992,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               isMoving: !!p.isMoving
             };
             remoteMeshes.set(pId, remoteObj);
+            setRemoteWeaponSlot(remoteObj, p.weaponSlot ?? 1);
             attachRemoteCharacter(pId, remoteObj, p.character);
           } else {
             if (!areCharacterConfigsEqual(remoteObj.characterConfig, p.character)) {
@@ -1892,14 +2014,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             remoteObj.targetRotY = p.rotation.y;
             remoteObj.isMoving = !!p.isMoving;
 
-            const slotColor = slotPlasmaColors[p.weaponSlot || 1] || slotPlasmaColors[1];
+            const selectedWeaponSlot = p.weaponSlot ?? 1;
+            if (remoteObj.weaponSlot !== selectedWeaponSlot) {
+              setRemoteWeaponSlot(remoteObj, selectedWeaponSlot);
+            }
+            const slotColor = slotPlasmaColors[selectedWeaponSlot] || slotPlasmaColors[1];
             remoteObj.muzzle.color.setHex(slotColor);
-            remoteObj.weapon.traverse(object => {
-              if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial && object.material.emissive.getHex() !== 0) {
-                object.material.emissive.setHex(slotColor);
-              }
-            });
-            remoteObj.weapon.scale.set(p.weaponSlot === 2 ? 1.28 : p.weaponSlot === 4 ? 0.88 : 1, 1, p.weaponSlot === 3 || p.weaponSlot === 8 ? 1.28 : 1);
             if (p.weaponShot && p.weaponShot.firedAt !== remoteObj.lastShotAt && Date.now() - p.weaponShot.firedAt < 1000) {
               remoteObj.lastShotAt = p.weaponShot.firedAt;
               remoteObj.character?.playShoot();
@@ -1923,13 +2043,13 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             remoteObj.group.position.y = THREE.MathUtils.lerp(remoteObj.group.position.y, remoteObj.targetPos.y, 0.1);
             remoteObj.character?.setMoving(remoteObj.isMoving);
             remoteObj.character?.update(delta);
-            if (remoteObj.character?.style === 'robot') {
+            if (remoteObj.character) {
               syncWeaponToCharacter(
                 remoteObj.weapon,
                 remoteObj.character,
                 remoteObj.group,
                 0,
-                remoteWeaponGrip
+                remoteObj.weaponGrip
               );
             } else {
               remoteObj.weapon.position.set(0.4, 1.3, -0.4);
@@ -2092,6 +2212,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     return () => {
       sceneDisposed = true;
+      if (updateWeaponSlotRef.current === updateWeaponSlot) updateWeaponSlotRef.current = null;
       window.removeEventListener('civicverse:graphics-quality-change', onGraphicsQualityChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('billboard_broadcast_changed', handleBillboardBroadcast);
@@ -2102,12 +2223,13 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       if (billboardRotationTimer !== undefined) window.clearInterval(billboardRotationTimer);
       cancelAnimationFrame(frameId);
       canvasElement.removeEventListener('mousedown', onCanvasMouseDown);
+      canvasElement.removeEventListener('pointerdown', onCanvasPointerDown);
       canvasElement.removeEventListener('contextmenu', onCanvasContextMenu);
       canvasElement.removeEventListener('wheel', onCanvasWheel);
 
       window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('mouseup', onWindowMouseUp);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('resize', handleResize);
@@ -2288,6 +2410,29 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         {gamepadName ? `CONTROLLER · ${gamepadName}` : 'CONTROLLER NOT DETECTED'}
       </div>
 
+      <div
+        aria-label={`Simulated Midwest weather: ${environmentDisplay.weatherLabel}, ${Math.round(environmentDisplay.temperatureC * 9 / 5 + 32)} degrees Fahrenheit. Game time ${environmentDisplay.timeLabel}.`}
+        className="absolute left-3 top-[4.75rem] z-20 rounded-lg border border-sky-200/20 bg-[#08111e]/80 px-2.5 py-1.5 font-mono text-[10px] text-sky-100 shadow-lg pointer-events-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <span aria-hidden="true">
+            {({
+              clear: '☀',
+              'partly-cloudy': '⛅',
+              overcast: '☁',
+              rain: '🌧',
+              thunderstorm: '⚡',
+              snow: '❄',
+              fog: '≋'
+            })[environmentDisplay.weather]}
+          </span>
+          <span>MIDWEST CYCLE · {environmentDisplay.timeLabel}</span>
+        </div>
+        <div className="mt-0.5 text-[9px] uppercase tracking-wider text-sky-100/70">
+          {environmentDisplay.season} · {environmentDisplay.weatherLabel} · {Math.round(environmentDisplay.temperatureC * 9 / 5 + 32)}°F
+        </div>
+      </div>
+
       {isTouchDevice && touchControlsEnabled && !selectedBillboardStory && !showTipModal && !sceneErrorMessage && (
         <div className="absolute inset-0 z-[60] pointer-events-none">
           <div className="landscape:hidden absolute left-1/2 top-16 -translate-x-1/2 rounded-full border border-cyan-200/30 bg-slate-950/75 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-100 shadow-lg">
@@ -2385,7 +2530,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               type="button"
               aria-label="Previous weapon"
               className="h-9 w-9 rounded-lg border border-white/20 bg-slate-950/75 text-sm font-bold text-white touch-none pointer-events-auto landscape:h-8 landscape:w-8"
-              onPointerDown={() => updateWeaponSlot(activeSlotRef.current === 1 ? 8 : activeSlotRef.current - 1)}
+              onPointerDown={() => requestWeaponSlotChange(activeSlotRef.current === 1 ? 8 : activeSlotRef.current - 1)}
             >
               ‹
             </button>
@@ -2415,7 +2560,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
               type="button"
               aria-label="Next weapon"
               className="h-9 w-9 rounded-lg border border-white/20 bg-slate-950/75 text-sm font-bold text-white touch-none pointer-events-auto landscape:h-8 landscape:w-8"
-              onPointerDown={() => updateWeaponSlot(activeSlotRef.current === 8 ? 1 : activeSlotRef.current + 1)}
+              onPointerDown={() => requestWeaponSlotChange(activeSlotRef.current === 8 ? 1 : activeSlotRef.current + 1)}
             >
               ›
             </button>
@@ -2648,7 +2793,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         <p className="text-[11px] text-gray-300 mb-2">Speak to citizens in New District</p>
 
         <div className="w-full bg-gray-900 h-1.5 rounded-full overflow-hidden mb-3 border border-gray-800">
-          <div className="bg-gradient-to-r from-cyan-500 to-blue-500 h-full w-[66%]" />
+          <div className="bg-cyan-500 h-full w-[66%]" />
         </div>
 
         <div className="flex items-center justify-between text-[11px]">

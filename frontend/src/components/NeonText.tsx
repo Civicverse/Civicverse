@@ -4,7 +4,7 @@ interface NeonTextProps {
   children: React.ReactNode
   size?: 'sm' | 'base' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl' | '6xl'
   glow?: boolean
-  gradient?: boolean
+  accent?: boolean
   className?: string
 }
 
@@ -12,7 +12,7 @@ export const NeonText: React.FC<NeonTextProps> = ({
   children,
   size = 'base',
   glow = false,
-  gradient = false,
+  accent = false,
   className = '',
 }) => {
   const sizeClasses = {
@@ -29,7 +29,7 @@ export const NeonText: React.FC<NeonTextProps> = ({
 
   return (
     <span
-      className={`${sizeClasses[size]} ${gradient ? 'gradient-text' : ''} ${
+      className={`${sizeClasses[size]} font-display ${accent ? 'heading-accent' : ''} ${
         glow ? 'glow-text' : ''
       } ${className}`}
     >

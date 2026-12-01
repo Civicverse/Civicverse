@@ -10,7 +10,21 @@ A modular open-source 3D social hub, identity dashboard, and local multiplayer n
 
 > [!WARNING]
 > **Project Status: Early Work-in-Progress (Pre-Alpha)**  
-> This project is actively being developed. The core components (frontend dashboard, backend API, WebSocket server, and Godot 3D hub) exist as standalone prototypes, but full end-to-end networked gameplay is not yet connected.
+> Civicverse is not production-ready. Its web client, API, multiplayer relay, and 3D Foyer are under active integration and gameplay testing.
+
+## Current project status
+
+- The React/Vite client and procedural city/Foyer scene are available in the hosted [GitHub Pages preview](https://civicverse.github.io/Civicverse/).
+- GitHub Pages serves the static client only. The API, multiplayer WebSocket relay, and Vault node must be started locally or hosted separately; Pages does not provide those services.
+- Local development uses Node.js 22 or newer. The client includes multiplayer transports, but reliable end-to-end gameplay and service integration remain pre-alpha work.
+- The current CI checks frontend types and production builds, backend syntax and social API tests, and repository structure.
+
+### Good next contributions
+
+- **City building:** improve block layout, building variety, streetscape assets, navigation, and performance while keeping geometry/material changes easy to review.
+- **Gameplay:** connect player actions to authoritative server state; test movement, interactions, combat, and respawn across multiple clients.
+- **Multiplayer:** exercise reconnects, lobby membership, identity changes, and fallback transports under startup delays and dropped connections.
+- **Reliability:** add focused tests for the services and gameplay flows a contribution changes, and keep the hosted static client distinct from locally hosted backend services.
 
 ---
 
@@ -195,9 +209,11 @@ To contribute:
    git checkout -b feat/your-feature-name
    ```
 2. Make your modifications.
-3. Verify that the build succeeds:
+3. Verify the frontend and backend checks relevant to your change:
    ```bash
-   npm run build
+   npm run typecheck --workspace=frontend
+   npm run build --workspace=frontend
+   node --test backend/__tests__/social.test.js
    ```
 4. Commit your changes and open a Pull Request with a clear summary of what was added or fixed.
 

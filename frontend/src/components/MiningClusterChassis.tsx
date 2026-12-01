@@ -38,7 +38,7 @@ export const MiningClusterChassis: React.FC = () => {
 
   const totalHashrate = gpus.reduce((sum, gpu) => sum + gpu.hashrate, 0).toFixed(1)
   const avgTemp = (gpus.reduce((sum, gpu) => sum + gpu.temp, 0) / gpus.length).toFixed(1)
-  const totalPower = gpus.reduce((sum, gpu) => sum + gpu.power, 0).toFixed(0)
+  const totalPower = gpus.reduce((sum, gpu) => sum + gpu.power, 0)
 
   return (
     <div className="relative w-full">
@@ -81,19 +81,19 @@ export const MiningClusterChassis: React.FC = () => {
       <div className="mining-chassis">
         <div className="relative bg-gradient-to-b from-dark-900/80 via-dark-800/60 to-dark-900/80 border-2 border-neon-cyan/30 rounded-xl p-6 shadow-2xl overflow-hidden">
           {/* Background Grid Effect */}
-          <div className="absolute inset-0 bg-gradient-to-br from-neon-cyan/5 via-transparent to-neon-purple/5 pointer-events-none" />
+          <div className="absolute inset-0 bg-cyan-300/5 pointer-events-none" />
           
           {/* Decorative Corner Lights */}
-          <div className="absolute top-3 left-3 w-3 h-3 bg-neon-green rounded-full animate-pulse" />
-          <div className="absolute top-3 right-3 w-3 h-3 bg-neon-pink rounded-full animate-pulse" />
-          <div className="absolute bottom-3 left-3 w-3 h-3 bg-neon-purple rounded-full animate-pulse" />
-          <div className="absolute bottom-3 right-3 w-3 h-3 bg-neon-orange rounded-full animate-pulse" />
+          <div className="absolute top-3 left-3 w-3 h-3 bg-cyan-300/80 rounded-full" />
+          <div className="absolute top-3 right-3 w-3 h-3 bg-cyan-300/80 rounded-full" />
+          <div className="absolute bottom-3 left-3 w-3 h-3 bg-cyan-300/80 rounded-full" />
+          <div className="absolute bottom-3 right-3 w-3 h-3 bg-cyan-300/80 rounded-full" />
 
           <div className="relative z-10">
             {/* Header */}
             <div className="mb-6 flex items-center justify-between border-b border-neon-cyan/20 pb-4">
               <div>
-                <h3 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-neon-cyan via-neon-purple to-neon-pink">
+                <h3 className="text-2xl font-bold text-slate-100">
                   ⚡ GPU Mining Cluster
                 </h3>
                 <p className="text-gray-400 text-sm mt-1">6-Unit ARGB Open Frame Chassis</p>
@@ -109,13 +109,13 @@ export const MiningClusterChassis: React.FC = () => {
                 <p className="text-gray-400 text-xs uppercase">Combined Hashrate</p>
                 <p className="text-neon-cyan font-bold text-lg">{totalHashrate} MH/s</p>
               </div>
-              <div className="bg-dark-900/50 border border-neon-purple/30 rounded-lg p-3">
+              <div className="bg-dark-900/50 border border-neon-cyan/30 rounded-lg p-3">
                 <p className="text-gray-400 text-xs uppercase">Avg Temperature</p>
-                <p className="text-neon-purple font-bold text-lg">{avgTemp}°C</p>
+                <p className="text-neon-cyan font-bold text-lg">{avgTemp}°C</p>
               </div>
-              <div className="bg-dark-900/50 border border-neon-orange/30 rounded-lg p-3">
+              <div className="bg-dark-900/50 border border-neon-cyan/30 rounded-lg p-3">
                 <p className="text-gray-400 text-xs uppercase">Total Power</p>
-                <p className="text-neon-orange font-bold text-lg">{totalPower}W</p>
+                <p className="text-neon-cyan font-bold text-lg">{totalPower.toFixed(0)}W</p>
               </div>
             </div>
 
@@ -130,7 +130,7 @@ export const MiningClusterChassis: React.FC = () => {
                   }}
                 >
                   {/* Card Border */}
-                  <div className="absolute inset-0 bg-gradient-to-br from-neon-cyan/40 to-neon-purple/20 rounded-lg blur-sm group-hover:blur opacity-50 group-hover:opacity-70 transition-all" />
+                  <div className="absolute inset-0 bg-cyan-300/20 rounded-lg blur-sm group-hover:blur opacity-50 group-hover:opacity-70 transition-all" />
                   
                   {/* Card Content */}
                   <div className="relative bg-gradient-to-br from-dark-900/95 via-dark-800/90 to-dark-900/95 border border-neon-cyan/40 rounded-lg p-4 backdrop-blur-sm">
@@ -142,7 +142,7 @@ export const MiningClusterChassis: React.FC = () => {
                       </div>
                       {/* Fan animation */}
                       <div
-                        className="w-4 h-4 border-2 border-neon-purple rounded-full"
+                        className="w-4 h-4 border-2 border-cyan-300/70 rounded-full"
                         style={{ animation: 'spin-reverse 1.5s linear infinite' }}
                       />
                     </div>
@@ -159,14 +159,14 @@ export const MiningClusterChassis: React.FC = () => {
                       <div>
                         <div className="flex justify-between items-center mb-1">
                           <span className="text-gray-400">Temperature:</span>
-                          <span className={gpu.temp > 70 ? 'text-neon-pink' : 'text-neon-cyan'}>
+                          <span className={gpu.temp > 70 ? 'text-amber-400' : 'text-neon-cyan'}>
                             {gpu.temp.toFixed(0)}°C
                           </span>
                         </div>
                         <div className="w-full h-1 bg-dark-900/80 rounded-full overflow-hidden border border-neon-cyan/20">
                           <div
                             className={`h-full transition-all duration-300 ${
-                              gpu.temp > 70 ? 'bg-neon-pink' : 'bg-gradient-to-r from-neon-cyan to-neon-purple'
+                              gpu.temp > 70 ? 'bg-amber-500' : 'bg-cyan-400'
                             }`}
                             style={{ width: `${(gpu.temp / 85) * 100}%` }}
                           />
@@ -176,12 +176,12 @@ export const MiningClusterChassis: React.FC = () => {
                       {/* Power */}
                       <div className="flex justify-between items-center">
                         <span className="text-gray-400">Power:</span>
-                        <span className="text-neon-orange font-bold">{gpu.power.toFixed(0)}W</span>
+                        <span className="text-neon-cyan font-bold">{gpu.power.toFixed(0)}W</span>
                       </div>
                     </div>
 
                     {/* RGB Accent Line */}
-                    <div className="mt-3 h-1 bg-gradient-to-r from-neon-cyan via-neon-purple via-neon-pink to-neon-orange rounded-full opacity-60" />
+                    <div className="mt-3 h-1 bg-cyan-300/50 rounded-full" />
 
                     {/* Status Indicator */}
                     <div className="mt-2 text-center text-xs text-gray-500">
@@ -195,25 +195,25 @@ export const MiningClusterChassis: React.FC = () => {
             {/* Power Distribution Bar */}
             <div className="mt-6 pt-6 border-t border-neon-cyan/20">
               <div className="flex items-center gap-2 mb-3">
-                <span className="text-neon-orange font-bold text-sm">⚡ Power Distribution</span>
-                <div className="flex-1 h-0.5 bg-gradient-to-r from-neon-orange to-neon-pink opacity-50" />
+                <span className="text-neon-cyan font-bold text-sm">⚡ Power Distribution</span>
+                <div className="flex-1 h-0.5 bg-cyan-300/30" />
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-orange/20 rounded px-2 py-1">
+                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-cyan/20 rounded px-2 py-1">
                   <span className="text-gray-400">PSU Rail 1:</span>
-                  <span className="text-neon-orange font-bold" style={{ animation: 'pulse-power 2s ease-in-out infinite' }}>
+                  <span className="text-neon-cyan font-bold" style={{ animation: 'pulse-power 2s ease-in-out infinite' }}>
                     {(totalPower / 3).toFixed(0)}W
                   </span>
                 </div>
-                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-orange/20 rounded px-2 py-1">
+                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-cyan/20 rounded px-2 py-1">
                   <span className="text-gray-400">PSU Rail 2:</span>
-                  <span className="text-neon-orange font-bold" style={{ animation: 'pulse-power 2.2s ease-in-out infinite' }}>
+                  <span className="text-neon-cyan font-bold" style={{ animation: 'pulse-power 2.2s ease-in-out infinite' }}>
                     {(totalPower / 3).toFixed(0)}W
                   </span>
                 </div>
-                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-orange/20 rounded px-2 py-1">
+                <div className="flex items-center justify-between bg-dark-900/40 border border-neon-cyan/20 rounded px-2 py-1">
                   <span className="text-gray-400">PSU Rail 3:</span>
-                  <span className="text-neon-orange font-bold" style={{ animation: 'pulse-power 2.4s ease-in-out infinite' }}>
+                  <span className="text-neon-cyan font-bold" style={{ animation: 'pulse-power 2.4s ease-in-out infinite' }}>
                     {(totalPower / 3).toFixed(0)}W
                   </span>
                 </div>

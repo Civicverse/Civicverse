@@ -170,6 +170,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   user: null,
   wallet: null,
   multiChainAddresses: null,
+  currentMission: null,
   missions: [
     {
       id: 'm1',

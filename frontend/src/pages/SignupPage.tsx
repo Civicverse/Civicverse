@@ -129,7 +129,7 @@ export default function SignupPage() {
               alt="Civicverse Logo" 
               className="w-16 h-16 rounded-full object-cover shadow-[0_0_20px_rgba(255,107,0,0.6)] border border-orange-500/50 mb-3" 
             />
-            <NeonText size="4xl" gradient={true} className="block mb-2 uppercase tracking-tighter">
+            <NeonText size="4xl" accent className="block mb-2 uppercase tracking-tighter">
               {mode === 'create' ? 'âœ¨ Create CivicID' : 'ðŸ”‘ Restore CivicID'}
             </NeonText>
             <p className="text-neon-cyan text-sm uppercase tracking-widest opacity-80 font-bold">
@@ -244,7 +244,7 @@ export default function SignupPage() {
 
       <div className="relative z-10 w-full max-w-2xl">
         <div className="text-center mb-8">
-          <NeonText size="4xl" gradient={true} className="block mb-2 uppercase tracking-tighter">
+          <NeonText size="4xl" accent className="block mb-2 uppercase tracking-tighter">
             ðŸ§¬ Memetic Password
           </NeonText>
           <div className="inline-block px-3 py-1 bg-neon-pink/20 border border-neon-pink/40 rounded text-neon-pink text-[10px] font-bold uppercase tracking-[0.2em]">
@@ -340,7 +340,7 @@ export default function SignupPage() {
       <TOSModal 
         isOpen={showTosModal} 
         onClose={() => setShowTosModal(false)} 
-        onAccept={() => { setTosAccepted(true); setShowTosModal(false); }} 
+        onAccept={() => { setTosAcceptedState(true); setGlobalTosAccepted(true); setShowTosModal(false); }}
       />
     </div>
   )

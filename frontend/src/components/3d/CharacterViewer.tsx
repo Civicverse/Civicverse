@@ -43,6 +43,7 @@ export function CharacterViewer({
     let active = true;
     let objectUrl: string | null = null;
     let loadVersion = 0;
+    const defaultBackdropUrl = `${import.meta.env.BASE_URL}avatar-background.mp4`;
     const loadBackdrop = async () => {
       const currentVersion = ++loadVersion;
       try {
@@ -50,9 +51,10 @@ export function CharacterViewer({
         if (!active || currentVersion !== loadVersion) return;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = backdrop ? URL.createObjectURL(backdrop) : null;
-        setBackdropUrl(objectUrl);
+        setBackdropUrl(objectUrl || defaultBackdropUrl);
       } catch (error) {
         console.error('[CharacterViewer] Could not load the local backdrop.', error);
+        if (active && currentVersion === loadVersion) setBackdropUrl(defaultBackdropUrl);
       }
     };
 

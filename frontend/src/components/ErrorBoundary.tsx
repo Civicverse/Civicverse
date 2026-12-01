@@ -69,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-sm shadow-[0_0_15px_rgba(6,182,212,0.4)] transition-all cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-700 hover:bg-cyan-600 text-white font-bold text-sm shadow-[0_4px_14px_rgba(6,182,212,0.2)] transition-all cursor-pointer"
               >
                 Reload Viewport
               </button>

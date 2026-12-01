@@ -15,7 +15,7 @@ const emptyProfile = (civicId: string, username: string, character: SocialProfil
   username,
   about: '',
   status: '',
-  theme: 'nebula',
+  theme: 'ocean',
   cursor: 'sparkle',
   effect: 'none',
   backgroundColor: '#080b18',
@@ -73,7 +73,7 @@ export default function SocialHub({ profileId }: SocialHubProps) {
   const [followingCount, setFollowingCount] = useState(0);
   const [about, setAbout] = useState('');
   const [status, setStatus] = useState('');
-  const [theme, setTheme] = useState<SocialTheme>('nebula');
+  const [theme, setTheme] = useState<SocialTheme>('ocean');
   const [cursor, setCursor] = useState<SocialCursor>('sparkle');
   const [effect, setEffect] = useState<SocialEffect>('none');
   const [backgroundColor, setBackgroundColor] = useState('#080b18');
@@ -388,7 +388,14 @@ export default function SocialHub({ profileId }: SocialHubProps) {
   const postUpdate = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!content.trim() && !media) return;
-    if (await runAction(() => socialService.post(content, media))) {
+    if (media && !media.dataUrl) {
+      setError('Select a local media file before posting.');
+      return;
+    }
+    const postMedia = media?.dataUrl
+      ? { name: media.name, mimeType: media.mimeType, dataUrl: media.dataUrl }
+      : null;
+    if (await runAction(() => socialService.post(content, postMedia))) {
       setContent('');
       setMedia(null);
     }

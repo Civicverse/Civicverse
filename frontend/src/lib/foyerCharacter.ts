@@ -301,6 +301,7 @@ export const createFoyerCharacterInstance = (
   const featureGroup = new THREE.Group();
   featureGroup.scale.x = bodyWidth;
   root.add(featureGroup);
+  root.updateMatrixWorld(true);
   const makeFeature = (
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
@@ -419,43 +420,103 @@ export const createFoyerCharacterInstance = (
       );
     }
 
-    const piercingMaterial = new THREE.MeshStandardMaterial({
-      color: 0xd7dce5,
-      metalness: 0.82,
-      roughness: 0.24
-    });
-    instanceMaterials.push(piercingMaterial);
-    if (character.piercings?.septum) {
-      makeFeature(
-        new THREE.TorusGeometry(0.012, 0.003, 6, 12),
-        piercingMaterial,
-        new THREE.Vector3(0, 1.54 + faceYOffset, 0.151)
-      );
-    }
-    if (character.piercings?.snakebites) {
-      for (const side of [-1, 1]) {
-        makeFeature(
-          new THREE.SphereGeometry(0.007, 8, 6),
-          piercingMaterial,
-          new THREE.Vector3(side * 0.035, 1.45 + faceYOffset, 0.145)
-        );
-      }
-    }
-    if (character.piercings?.monroe) {
-      makeFeature(
-        new THREE.SphereGeometry(0.007, 8, 6),
-        piercingMaterial,
-        new THREE.Vector3(-0.055, 1.47 + faceYOffset, 0.145)
-      );
-    }
-    if (character.piercings?.ears) {
-      const earY = species === 'female' ? 1.7 : 1.62;
-      for (const side of [-1, 1]) {
-        makeFeature(
-          new THREE.TorusGeometry(0.012, 0.003, 6, 12),
-          piercingMaterial,
-          new THREE.Vector3(side * 0.12, earY, 0.035)
-        );
+    const piercings = character.piercings;
+    if (piercings && Object.values(piercings).some(Boolean)) {
+      const headMeshes: THREE.Mesh[] = [];
+      const headBounds = new THREE.Box3().makeEmpty();
+      model.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        if (!/head|face|cube\.?026|soldier.?head/i.test(`${object.name} ${object.geometry.name}`)) return;
+        if (object instanceof THREE.SkinnedMesh) object.computeBoundingBox();
+        object.updateWorldMatrix(true, false);
+        headMeshes.push(object);
+        headBounds.union(new THREE.Box3().setFromObject(object));
+      });
+
+      if (!headMeshes.length || headBounds.isEmpty()) {
+        console.warn('[FoyerCharacter] Could not find the face mesh; selected piercings were not attached.');
+      } else {
+        const piercingMaterial = new THREE.MeshStandardMaterial({
+          color: 0xd7dce5,
+          metalness: 0.82,
+          roughness: 0.24
+        });
+        instanceMaterials.push(piercingMaterial);
+        const headSize = headBounds.getSize(new THREE.Vector3());
+        const headCenter = headBounds.getCenter(new THREE.Vector3());
+        const raycaster = new THREE.Raycaster();
+        const frontZ = headBounds.max.z + Math.max(headSize.z, 0.2);
+        const faceHit = (xRatio: number, yRatio: number) => {
+          raycaster.set(
+            new THREE.Vector3(
+              headCenter.x + headSize.x * xRatio,
+              headBounds.min.y + headSize.y * yRatio,
+              frontZ
+            ),
+            new THREE.Vector3(0, 0, -1)
+          );
+          return raycaster.intersectObjects(headMeshes, false)[0];
+        };
+        const earHit = (side: -1 | 1) => {
+          raycaster.set(
+            new THREE.Vector3(
+              side < 0 ? headBounds.min.x - headSize.x : headBounds.max.x + headSize.x,
+              headBounds.min.y + headSize.y * 0.3,
+              headCenter.z
+            ),
+            new THREE.Vector3(-side, 0, 0)
+          );
+          return raycaster.intersectObjects(headMeshes, false)[0];
+        };
+        const attachPiercing = (
+          geometry: THREE.BufferGeometry,
+          hit: ReturnType<typeof faceHit>,
+          label: string
+        ) => {
+          if (!hit?.face) {
+            geometry.dispose();
+            console.warn(`[FoyerCharacter] Could not anchor the ${label} piercing to the face mesh.`);
+            return;
+          }
+          const normal = hit.face.normal
+            .clone()
+            .applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld))
+            .normalize();
+          const point = hit.point.clone().addScaledVector(normal, 0.003);
+          const mesh = makeFeature(geometry, piercingMaterial, featureGroup.worldToLocal(point));
+          const inverseFeatureRotation = featureGroup.getWorldQuaternion(new THREE.Quaternion()).invert();
+          const localNormal = normal.applyQuaternion(inverseFeatureRotation).normalize();
+          mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), localNormal);
+        };
+
+        if (piercings.septum) {
+          attachPiercing(new THREE.TorusGeometry(0.012, 0.003, 6, 12), faceHit(0, 0.42), 'septum');
+        }
+        if (piercings.snakebites) {
+          for (const side of [-1, 1] as const) {
+            attachPiercing(
+              new THREE.SphereGeometry(0.007, 8, 6),
+              faceHit(side * 0.19, 0.27),
+              'snakebites'
+            );
+          }
+        }
+        if (piercings.monroe) {
+          attachPiercing(
+            new THREE.SphereGeometry(0.007, 8, 6),
+            faceHit(-0.2, 0.34),
+            'Monroe'
+          );
+        }
+        if (piercings.ears) {
+          for (const side of [-1, 1] as const) {
+            attachPiercing(
+              new THREE.TorusGeometry(0.012, 0.003, 6, 12),
+              earHit(side),
+              'ear'
+            );
+          }
+        }
       }
     }
 

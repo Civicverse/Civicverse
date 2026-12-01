@@ -13,6 +13,29 @@ export interface GamepadInput {
   buttons: Array<{ pressed: boolean; value: number }>;
 }
 
+export function getKeyboardMoveStick(keys: Record<string, boolean>): GamepadStick {
+  const horizontal = Number(Boolean(keys.KeyD || keys.ArrowRight)) -
+    Number(Boolean(keys.KeyA || keys.ArrowLeft));
+  const vertical = Number(Boolean(keys.KeyS || keys.ArrowDown)) -
+    Number(Boolean(keys.KeyW || keys.ArrowUp));
+  return { x: horizontal, y: vertical };
+}
+
+let gamepadReadWarningShown = false;
+
+export function readConnectedGamepads(): ArrayLike<Gamepad | null> | undefined {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return undefined;
+  try {
+    return navigator.getGamepads();
+  } catch (error) {
+    if (!gamepadReadWarningShown) {
+      gamepadReadWarningShown = true;
+      console.warn('[GameControls] Browser blocked controller access. Tap the game view, then reconnect or retry the controller.', error);
+    }
+    return undefined;
+  }
+}
+
 function gamepadHasInput(gamepad: Gamepad): boolean {
   return gamepad.axes.some(axis => Math.abs(axis) >= GAMEPAD_ACTIVITY_DEADZONE) ||
     gamepad.buttons.some(button => button.pressed || button.value >= GAMEPAD_ACTIVITY_DEADZONE);

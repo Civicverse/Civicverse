@@ -37,7 +37,7 @@ export default function TOSPage() {
             alt="Civicverse Logo" 
             className="w-20 h-20 rounded-full object-cover shadow-[0_0_25px_rgba(255,107,0,0.6)] border border-orange-500/50 mb-3 animate-pulse" 
           />
-          <NeonText size="4xl" gradient={true} className="block mb-2">
+          <NeonText size="4xl" accent className="block mb-2">
             CIVICVERSE
           </NeonText>
           <p className="text-neon-cyan text-lg tracking-wider">Non-Custodial Identity Protocol</p>
@@ -45,7 +45,7 @@ export default function TOSPage() {
 
         {/* Terms Card */}
         <AnimatedCard delay={100} className="flex-1 mb-8 max-h-[60vh] overflow-y-auto">
-          <h2 className="text-2xl md:text-3xl font-bold mb-6 gradient-text">
+          <h2 className="text-2xl md:text-3xl font-bold mb-6 heading-accent">
             Terms of Service
           </h2>
 

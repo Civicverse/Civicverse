@@ -28,7 +28,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     shadowMapSize: 512,
     antiAliasing: false,
     bloom: false,
-    fogDensity: 0.0003,
+    fogDensity: 0.0012,
     fogBankCount: 0,
     cloudCount: 3,
     puddleCount: 24,
@@ -36,16 +36,16 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
   },
   medium: {
     label: 'Medium',
-    description: '60 FPS focus · recommended for handhelds',
+    description: 'Balanced detail, lighting and performance',
     maxPixelRatio: 0.9,
     minPixelRatio: 0.6,
-    shadows: false,
-    shadowMapSize: 512,
-    antiAliasing: false,
+    shadows: true,
+    shadowMapSize: 1024,
+    antiAliasing: true,
     bloom: false,
-    fogDensity: 0.00042,
-    fogBankCount: 2,
-    cloudCount: 6,
+    fogDensity: 0.0022,
+    fogBankCount: 4,
+    cloudCount: 7,
     puddleCount: 56,
     streetLightCount: 4
   },
@@ -55,14 +55,14 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     maxPixelRatio: 1.25,
     minPixelRatio: 0.8,
     shadows: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 2048,
     antiAliasing: true,
     bloom: true,
-    fogDensity: 0.00058,
-    fogBankCount: 4,
-    cloudCount: 10,
+    fogDensity: 0.0026,
+    fogBankCount: 7,
+    cloudCount: 12,
     puddleCount: 100,
-    streetLightCount: 8
+    streetLightCount: 10
   }
 };
 

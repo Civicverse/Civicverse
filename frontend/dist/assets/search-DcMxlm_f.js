@@ -1,2 +1,0 @@
-import{t as e}from"./createLucideIcon-DrahVub4.js";var r=e("search",[["path",{d:"m21 21-4.34-4.34",key:"14j7rj"}],["circle",{cx:"11",cy:"11",r:"8",key:"4ej97u"}]]);export{r as t};
-//# sourceMappingURL=search-DcMxlm_f.js.map

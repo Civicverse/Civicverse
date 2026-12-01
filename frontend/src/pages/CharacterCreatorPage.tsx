@@ -165,14 +165,14 @@ export function CharacterCreatorPage() {
       {/* Customization Panel */}
       <div className="w-full md:w-2/5 h-[50vh] md:h-screen overflow-y-auto bg-dark-900 border-l border-neon-cyan/20 p-6">
         <div className="mb-6">
-            <NeonText size="3xl" gradient={true} className="mb-2">Avatar Studio</NeonText>
+            <NeonText size="3xl" accent className="mb-2">Avatar Studio</NeonText>
             <p className="text-gray-400 text-sm">Design your sovereign digital identity.</p>
         </div>
 
         <section className="mb-6 rounded-lg border border-neon-cyan/20 bg-dark-800/70 p-4">
             <h2 className="text-sm font-bold text-white">Avatar Background</h2>
             <p className="mt-1 text-xs text-gray-400">
-                Choose an MP4 or WebM. It stays in this browser's local storage, not uploaded or bundled. Life Lab's embedded browser has separate storage, so select the video there too.
+                The bundled default plays automatically. Choose an MP4 or WebM for a browser-local override; it is not uploaded. Life Lab's embedded browser has separate storage, so select custom videos there too.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
                 <label className={`cursor-pointer rounded-lg border border-neon-cyan/50 px-3 py-2 text-xs font-bold text-neon-cyan hover:bg-neon-cyan/10 ${backdropBusy ? 'pointer-events-none opacity-50' : ''}`}>
@@ -192,7 +192,7 @@ export function CharacterCreatorPage() {
                     disabled={backdropBusy}
                     className="rounded-lg border border-gray-700 px-3 py-2 text-xs text-gray-300 hover:bg-white/5 disabled:opacity-50"
                 >
-                    Remove background
+                    Use default background
                 </button>
             </div>
             {backdropMessage && <p role="status" className="mt-2 text-xs text-gray-300">{backdropMessage}</p>}
@@ -445,7 +445,7 @@ export function CharacterCreatorPage() {
                   }
                 }}
                 disabled={saving}
-                className="w-full mt-3 py-3 bg-gradient-to-r from-neon-cyan via-cyan-400 to-blue-500 hover:opacity-90 rounded-xl text-xs font-black uppercase tracking-wider text-black flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,217,255,0.4)] transition-all"
+                className="w-full mt-3 py-3 bg-cyan-300 hover:bg-cyan-200 rounded-xl text-xs font-black uppercase tracking-wider text-slate-950 flex items-center justify-center gap-2 shadow-[0_4px_16px_rgba(34,211,238,0.18)] transition-all"
             >
                 <span>🚀</span>
                 <span>Enter Gathering Grounds with this Outfit</span>

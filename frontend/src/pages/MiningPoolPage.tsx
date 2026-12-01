@@ -27,7 +27,7 @@ export default function MiningPoolPage() {
               <img src={CIVICVERSE_LOGO} onError={(e) => { (e.currentTarget as HTMLImageElement).src = "./Civicverselogo.png"; }} alt="CV" className="w-5 h-5 rounded-full object-cover shadow-[0_0_10px_rgba(255,107,0,0.5)] border border-orange-500/40" />
               <span className="text-[10px] uppercase tracking-[0.4em] text-neon-orange font-bold block">Network Infrastructure // Proof-of-Work Crowdfund</span>
             </div>
-            <NeonText size="5xl" gradient={true} className="block tracking-tighter uppercase font-black">
+            <NeonText size="5xl" accent className="block tracking-tighter uppercase font-black">
               Community Mining Pool
             </NeonText>
             <p className="text-gray-300 mt-2 max-w-2xl leading-relaxed text-sm md:text-base">

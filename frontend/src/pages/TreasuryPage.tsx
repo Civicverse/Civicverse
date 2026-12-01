@@ -100,7 +100,7 @@ export default function TreasuryPage() {
               </span>
             </div>
             
-            <NeonText size="5xl" gradient={true} className="block tracking-tighter uppercase font-black">
+            <NeonText size="5xl" accent className="block tracking-tighter uppercase font-black">
               Community Treasury
             </NeonText>
             

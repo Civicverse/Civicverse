@@ -32,6 +32,14 @@ import {
   Check
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import axios from 'axios';
+
+function getErrorMessage(error: unknown): string {
+  if (axios.isAxiosError<{ error?: string }>(error) && error.response?.data.error) {
+    return error.response.data.error;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
 const CivicWatchPage: React.FC = () => {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -70,10 +78,20 @@ const CivicWatchPage: React.FC = () => {
   const { user, updateUser, wallet, updateWallet, multiChainAddresses } = useGameStore();
 
   useEffect(() => {
-    const storedDid = CivicIdentity.getStoredDID();
-    setDid(storedDid);
-    fetchJobs();
-  }, [did]);
+    let cancelled = false;
+    const load = async () => {
+      const storedDid = await CivicIdentity.getStoredDID();
+      if (cancelled) return;
+      setDid(storedDid);
+      await fetchJobs(storedDid);
+    };
+    void load().catch(error => {
+      if (cancelled) return;
+      console.error('[CivicWatch] Could not load identity or jobs.', error);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let result = jobs;
@@ -115,12 +133,12 @@ const CivicWatchPage: React.FC = () => {
     }
   }, [status]);
 
-  const fetchJobs = async () => {
+  const fetchJobs = async (workerDid = did) => {
     setLoading(true);
     try {
       const data = await civicWatchApi.getJobs();
       setJobs(data);
-      const myActiveJob = data.find(j => j.assignee === did && (j.status === 'in_progress' || j.status === 'verifying'));
+      const myActiveJob = data.find(j => j.assignee === workerDid && (j.status === 'in_progress' || j.status === 'verifying'));
       if (myActiveJob) {
         setActiveJob(myActiveJob);
         setStatus(myActiveJob.status === 'verifying' ? 'verifying' : 'dispatching');
@@ -151,7 +169,7 @@ const CivicWatchPage: React.FC = () => {
       setSelectedJob(null);
       fetchJobs();
     } catch (err) {
-      alert('Failed to accept job: ' + err.message);
+      alert('Failed to accept job: ' + getErrorMessage(err));
     }
   };
 
@@ -246,7 +264,7 @@ const CivicWatchPage: React.FC = () => {
 
     } catch (err) {
       setStatus('dispatching');
-      setAiAnalysis(`âš  Node Error: ${err.response?.data?.error || err.message}`);
+      setAiAnalysis(`âš  Node Error: ${getErrorMessage(err)}`);
     }
   };
 

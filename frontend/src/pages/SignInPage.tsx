@@ -104,7 +104,7 @@ export default function SignInPage() {
             alt="Civicverse Logo" 
             className="w-16 h-16 rounded-full object-cover shadow-[0_0_20px_rgba(255,107,0,0.6)] border border-orange-500/50 mb-3" 
           />
-          <NeonText size="4xl" gradient={true} className="block mb-2 uppercase tracking-tighter">
+          <NeonText size="4xl" accent className="block mb-2 uppercase tracking-tighter">
             ðŸ”“ Unlock Vault
           </NeonText>
           <p className="text-neon-cyan text-[10px] uppercase tracking-[0.3em] font-bold opacity-80">

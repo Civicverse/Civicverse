@@ -11,6 +11,7 @@
     "predev": "node ../scripts/check-node.cjs",
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "preview": "vite preview --port 5173",
     "lint": "echo 'no lint configured'"
   },
@@ -34,6 +35,7 @@
     "react": "18.2.0",
     "react-dom": "18.2.0",
     "react-router-dom": "^7.18.5",
+    "sql.js": "^1.13.0",
     "three": "^0.160.0",
     "trystero": "^0.27.0",
     "webtorrent": "^3.0.21",
@@ -41,6 +43,9 @@
   },
   "devDependencies": {
     "@tailwindcss/forms": "^0.5.7",
+    "@types/sql.js": "^1.4.9",
+    "@types/three": "^0.160.0",
+    "@types/webtorrent": "^0.109.2",
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.4.17",
     "postcss": "^8.4.32",

@@ -104,7 +104,12 @@ export interface MultiplayerState {
   inviteFriendToLobby: (civicId: string) => void;
   acceptLobbyInvite: (inviteId: string) => void;
   dismissLobbyInvite: (inviteId: string) => void;
-  updatePosition: (position: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number }, isMoving?: boolean) => void;
+  updatePosition: (
+    position: { x: number; y: number; z: number },
+    rotation: { x: number; y: number; z: number },
+    isMoving?: boolean,
+    weaponSlot?: number
+  ) => void;
   setIdentity: (username: string, character?: CharacterConfig, civicId?: string) => void;
   fireWeapon: (slot: number, targetPlayerId?: string, shot?: { origin: { x: number; y: number; z: number }; end: { x: number; y: number; z: number }; impact: boolean }) => void;
   respawn: () => void;
@@ -114,6 +119,10 @@ export interface MultiplayerState {
 
 // Generate persistent unique session ID for this browser tab
 const LOCAL_ID = `cv_${Math.random().toString(36).substring(2, 8)}_${Date.now().toString(36).slice(-4)}`;
+const normalizeWeaponSlot = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(8, Math.max(1, Math.round(value)))
+    : undefined;
 
 // BroadcastChannel for instant local cross-tab multiplayer
 const CHANNEL_NAME_PREFIX = 'civicverse_foyer_lobby_';
@@ -430,7 +439,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       username: localUsername,
       text: trimmed,
       proximity: audience === 'nearby',
-      audience: audience === 'off' ? undefined : audience,
+      audience,
       recipientIds: audience === 'friends' ? get().friendCivicIds : undefined,
       bubble: true,
       position: localPosition,
@@ -479,7 +488,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     });
   },
 
-  updatePosition: (position, rotation, isMoving = false) => {
+  updatePosition: (position, rotation, isMoving = false, weaponSlot) => {
     localPosition = position;
     broadcastPacket({
       type: 'player_move',
@@ -491,6 +500,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       position,
       rotation,
       isMoving,
+      weaponSlot: normalizeWeaponSlot(weaponSlot),
       timestamp: Date.now()
     });
   },
@@ -683,6 +693,7 @@ function handleIncomingNetworkMessage(data: any, source: string) {
         health: data.health ?? existing?.health ?? 100,
         isAlive: data.isAlive !== undefined ? data.isAlive : (existing?.isAlive ?? true),
         character: data.character || existing?.character,
+        weaponSlot: normalizeWeaponSlot(data.weaponSlot) ?? existing?.weaponSlot,
         lastSeen: Date.now()
       };
 
@@ -714,6 +725,7 @@ function handleIncomingNetworkMessage(data: any, source: string) {
         existing.position = data.position || existing.position;
         existing.rotation = data.rotation || existing.rotation;
         existing.isMoving = data.isMoving;
+        existing.weaponSlot = normalizeWeaponSlot(data.weaponSlot) ?? existing.weaponSlot;
         if (data.character && !existing.character) existing.character = data.character;
         existing.lastSeen = Date.now();
         useMultiplayerStore.setState({ players: currentPlayers });
@@ -729,6 +741,7 @@ function handleIncomingNetworkMessage(data: any, source: string) {
           health: 100,
           isAlive: true,
           character: data.character,
+          weaponSlot: normalizeWeaponSlot(data.weaponSlot),
           lastSeen: Date.now()
         });
         useMultiplayerStore.setState({ players: currentPlayers, peerCount: currentPlayers.size });
@@ -886,6 +899,7 @@ function handleIncomingNetworkMessage(data: any, source: string) {
             health: p.health || 100,
             isAlive: p.isAlive !== undefined ? p.isAlive : true,
             character: p.character || existing?.character,
+            weaponSlot: normalizeWeaponSlot(p.weaponSlot) ?? existing?.weaponSlot,
             lastSeen: Date.now()
           });
         });
@@ -1036,18 +1050,23 @@ function setupConnection(conn: DataConnection, username: string, character?: Cha
     }
   });
 
-  conn.on('data', (data) => {
+  conn.on('data', (payload: unknown) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    const data = payload as Record<string, unknown>;
+    const type = data.type;
+    if (typeof type !== 'string') return;
+
     // Hosted PeerJS rooms use the browser that owns the well-known room ID as
     // their signaling relay. Forward each chat packet to the other room peers;
     // do not echo it back to its sender. The message ID deduplicates the sender's
     // local copy and any duplicate WebSocket/PeerJS delivery.
     const isRoomHost = peerInstance?.id === getRoomHostId(activeLobbyId);
-    if (isRoomHost && ['player_join', 'player_identity', 'social_presence'].includes(data?.type) && typeof data.civicId === 'string') {
+    if (isRoomHost && ['player_join', 'player_identity', 'social_presence'].includes(type) && typeof data.civicId === 'string') {
       civicIdByPeerId.set(conn.peer, data.civicId);
       if (typeof data.lobbyId === 'string') lobbyIdByPeerId.set(conn.peer, data.lobbyId);
     }
-    if (isRoomHost && data?.type === 'player_leave') lobbyIdByPeerId.delete(conn.peer);
-    if (isRoomHost && ['chat_message', 'player_join', 'player_identity', 'player_move', 'player_leave', 'player_shot', 'player_respawn'].includes(data?.type)) {
+    if (isRoomHost && type === 'player_leave') lobbyIdByPeerId.delete(conn.peer);
+    if (isRoomHost && ['chat_message', 'player_join', 'player_identity', 'player_move', 'player_leave', 'player_shot', 'player_respawn'].includes(type)) {
       activeDataConnections.forEach((otherConn, peerId) => {
         const sameLobby = lobbyIdByPeerId.get(peerId) === data.lobbyId;
         const allowed = data.audience === 'friends'
@@ -1058,17 +1077,19 @@ function setupConnection(conn: DataConnection, username: string, character?: Cha
         }
       });
     }
-    if (isRoomHost && data?.type === 'lobby_invite') {
+    if (isRoomHost && type === 'lobby_invite' && typeof data.recipientCivicId === 'string') {
       activeDataConnections.forEach((otherConn, peerId) => {
         if (peerId !== conn.peer && otherConn.open && civicIdByPeerId.get(peerId) === data.recipientCivicId) {
           try { otherConn.send(data); } catch {}
         }
       });
     }
-    if (isRoomHost && data?.type === 'social_presence' && typeof data.civicId === 'string') {
+    if (isRoomHost && type === 'social_presence' && typeof data.civicId === 'string') {
       onlinePresenceByCivicId.set(data.civicId, {
-        civicId: data.civicId, username: data.username || 'Citizen',
-        lobbyId: data.lobbyId || 'district-lobby-1', lobbyName: data.lobbyName || 'Gathering Grounds'
+        civicId: data.civicId,
+        username: typeof data.username === 'string' ? data.username : 'Citizen',
+        lobbyId: typeof data.lobbyId === 'string' ? data.lobbyId : 'district-lobby-1',
+        lobbyName: typeof data.lobbyName === 'string' ? data.lobbyName : 'Gathering Grounds'
       });
       activeDataConnections.forEach((otherConn, peerId) => {
         if (peerId !== conn.peer && otherConn.open) {

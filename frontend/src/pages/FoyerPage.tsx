@@ -76,7 +76,7 @@ export default function FoyerPage() {
               className="w-8 h-8 rounded-full object-cover shadow-[0_0_15px_rgba(255,107,0,0.6)] border border-orange-500/50 group-hover:scale-105 transition-transform" 
               onError={(e) => { (e.currentTarget as HTMLImageElement).src = './Civicverselogo.png'; }}
             />
-            <span className="font-black text-sm tracking-widest text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.3)]">CIVICVERSE</span>
+            <span className="font-display font-black text-sm tracking-widest text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.3)]">CIVICVERSE</span>
           </button>
 
           {/* Elevated Citizens in Instance Pill (Top Bar, out of the way) */}
@@ -213,7 +213,7 @@ export default function FoyerPage() {
             type="button"
             onClick={handleReturnToVault}
             className="flex items-center gap-2 bg-[#141b27]/85 hover:bg-[#1a2334] border border-[#323d4e] rounded-full pl-1.5 pr-3 py-1 cursor-pointer hover:border-cyan-500/50 transition-all shadow-[0_0_12px_rgba(0,0,0,0.4)] outline-none"
-            title="Return to Civic Vault (Access Govern, Missions, CivicWatch)"
+            title="Return to Civic Vault"
           >
             <img
               src={user?.avatar || './images/streamer_metamike.jpg'}

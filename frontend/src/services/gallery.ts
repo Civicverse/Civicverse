@@ -1,3 +1,7 @@
+import { socialService } from './social';
+
+export const GALLERY_FEED_ERROR_COPY = "I don't know what it is, you don't know what it is, and there's nobody here to check and see. Refresh your browser or go touch grass for a bit, homie. 🤷";
+
 export interface GalleryArtwork {
   id: string;
   title: string;
@@ -23,6 +27,55 @@ function isSocialImageUrl(value: unknown): value is string {
 
 function isCivicWatchImage(value: unknown): value is string {
   return typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/]+=*$/i.test(value);
+}
+
+async function compressArtwork(file: File): Promise<string> {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('The selected artwork could not be decoded.'));
+      image.src = imageUrl;
+    });
+
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Image processing is unavailable in this browser.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+    const encodedBytes = Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
+    if (encodedBytes > 6 * 1024 * 1024) {
+      throw new Error('This artwork is still larger than the 6 MB upload limit after compression.');
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
+export async function uploadGalleryArtwork(file: File): Promise<void> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('Choose an image smaller than 20 MB.');
+  }
+
+  const dataUrl = await compressArtwork(file);
+  const title = file.name.replace(/\.[^.]+$/, '').trim() || 'Gallery artwork';
+  await socialService.post(`Gallery artwork: ${title}`, {
+    name: file.name,
+    mimeType: 'image/jpeg',
+    dataUrl
+  });
+  window.dispatchEvent(new Event('civicverse:gallery-artworks-updated'));
 }
 
 async function loadCommunityGallery(): Promise<unknown> {
@@ -104,7 +157,7 @@ export async function fetchGalleryArtworks(): Promise<GalleryFeed> {
             : 'Civicverse artist',
         authorId,
         imageUrl,
-        sourceUrl: community && authorId ? `/profile/${encodeURIComponent(authorId)}` : community ? '/gallery' : '/civicwatch',
+        sourceUrl: community && authorId ? `/profile/${encodeURIComponent(authorId)}` : community ? '/foyer' : '/civicwatch',
         createdAt: typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt) ? entry.createdAt : 0
       });
     });

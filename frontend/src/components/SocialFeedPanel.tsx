@@ -224,7 +224,7 @@ export default function SocialFeedPanel() {
               <div className="w-10 h-10 rounded-full overflow-hidden shadow-lg shadow-orange-500/40 border border-orange-500/50 shrink-0">
                 <img src={CIVICVERSE_LOGO} onError={(e) => { (e.currentTarget as HTMLImageElement).src = "./Civicverselogo.png"; }} alt="Civicverse Logo" className="w-full h-full object-cover" />
               </div>
-              <h1 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500">
+              <h1 className="text-2xl font-bold text-slate-100">
                 CIVICVERSE SOCIAL
               </h1>
             </div>
@@ -235,7 +235,7 @@ export default function SocialFeedPanel() {
                 onClick={() => setActiveTab('home')}
                 className={`px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2 ${
                   activeTab === 'home'
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/30'
+                    ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
                     : 'text-gray-400 hover:text-cyan-400 hover:bg-gray-800/50'
                 }`}
               >
@@ -246,7 +246,7 @@ export default function SocialFeedPanel() {
                 onClick={() => setActiveTab('explore')}
                 className={`px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2 ${
                   activeTab === 'explore'
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/30'
+                    ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
                     : 'text-gray-400 hover:text-cyan-400 hover:bg-gray-800/50'
                 }`}
               >
@@ -257,7 +257,7 @@ export default function SocialFeedPanel() {
                 onClick={() => setActiveTab('notifications')}
                 className={`px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2 ${
                   activeTab === 'notifications'
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/30'
+                    ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
                     : 'text-gray-400 hover:text-cyan-400 hover:bg-gray-800/50'
                 }`}
               >
@@ -268,7 +268,7 @@ export default function SocialFeedPanel() {
                 onClick={() => setActiveTab('messages')}
                 className={`px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2 ${
                   activeTab === 'messages'
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/30'
+                    ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
                     : 'text-gray-400 hover:text-cyan-400 hover:bg-gray-800/50'
                 }`}
               >
@@ -279,7 +279,7 @@ export default function SocialFeedPanel() {
                 onClick={() => setActiveTab('communities')}
                 className={`px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2 ${
                   activeTab === 'communities'
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/30'
+                    ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
                     : 'text-gray-400 hover:text-cyan-400 hover:bg-gray-800/50'
                 }`}
               >
@@ -301,7 +301,7 @@ export default function SocialFeedPanel() {
                 className="w-64 pl-10 pr-4 py-2 bg-gray-800/50 border border-gray-700 rounded-xl text-white placeholder-gray-400 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500 transition-all duration-200"
               />
             </div>
-            <button className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-500 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/30">
+            <button className="w-10 h-10 rounded-xl bg-cyan-600 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/20">
               <Plus className="w-5 h-5 text-white" />
             </button>
             <button className="w-10 h-10 rounded-xl bg-gray-800/50 flex items-center justify-center hover:bg-gray-700/50 transition-all duration-200">
@@ -310,7 +310,7 @@ export default function SocialFeedPanel() {
             <button className="w-10 h-10 rounded-xl bg-gray-800/50 flex items-center justify-center hover:bg-gray-700/50 transition-all duration-200">
               <Mail className="w-5 h-5 text-gray-400" />
             </button>
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shadow-lg">
+            <div className="w-10 h-10 rounded-xl bg-slate-700 flex items-center justify-center shadow-lg">
               <User className="w-5 h-5 text-white" />
             </div>
           </div>
@@ -330,13 +330,13 @@ export default function SocialFeedPanel() {
               </button>
             </div>
             <div className="space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/30 cursor-pointer hover:scale-105 transition-transform">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-700 flex items-center justify-center shadow-lg shadow-cyan-500/20 cursor-pointer hover:scale-105 transition-transform">
                 <Zap className="w-6 h-6 text-white" />
               </div>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 transition-transform">
+              <div className="w-12 h-12 rounded-2xl bg-slate-700 flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 transition-transform">
                 <Gamepad2 className="w-6 h-6 text-white" />
               </div>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-500 to-teal-500 flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 transition-transform">
+              <div className="w-12 h-12 rounded-2xl bg-slate-700 flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 transition-transform">
                 <Trophy className="w-6 h-6 text-white" />
               </div>
             </div>
@@ -372,7 +372,7 @@ export default function SocialFeedPanel() {
           {/* User Status (Bottom) */}
           <div className="p-3 border-t border-gray-800/50">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center">
                 <User className="w-4 h-4 text-white" />
               </div>
               <div className="flex-1">
@@ -401,7 +401,7 @@ export default function SocialFeedPanel() {
           {/* Compose Box - Like Twitter */}
           <div className="p-4 border-b border-gray-800/50">
             <div className="flex gap-4">
-              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/30">
+              <div className="w-12 h-12 rounded-full bg-cyan-700 flex items-center justify-center shadow-lg shadow-cyan-500/20">
                 ðŸ‘¤
               </div>
               <div className="flex-1">
@@ -425,7 +425,7 @@ export default function SocialFeedPanel() {
                       <Smile className="w-5 h-5" />
                     </button>
                   </div>
-                  <button className="bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-600 hover:to-blue-600 text-white font-bold py-2 px-6 rounded-full shadow-lg hover:shadow-xl transition-all duration-200">
+                  <button className="bg-cyan-700 hover:bg-cyan-600 text-white font-bold py-2 px-6 rounded-full shadow-lg hover:shadow-xl transition-all duration-200">
                     Post
                   </button>
                 </div>
@@ -440,7 +440,7 @@ export default function SocialFeedPanel() {
                 <div key={post.id} className="p-4 hover:bg-gray-900/20 transition-colors cursor-pointer">
                   {/* Post Header */}
                   <div className="flex gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center shadow-lg text-lg shadow-cyan-500/30">
+                    <div className="w-10 h-10 rounded-full bg-cyan-700 flex items-center justify-center shadow-lg text-lg shadow-cyan-500/20">
                       {post.avatar}
                     </div>
                     <div className="flex-1">
@@ -547,7 +547,7 @@ export default function SocialFeedPanel() {
               {chatMessages.map((message) => (
                 <div key={message.id} className={`flex gap-3 ${message.type === 'system' ? 'justify-center' : ''}`}>
                   {message.type !== 'system' && (
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center shadow-lg text-sm shadow-cyan-500/30 flex-shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-cyan-700 flex items-center justify-center shadow-lg text-sm shadow-cyan-500/20 flex-shrink-0">
                       {message.avatar}
                     </div>
                   )}
@@ -583,7 +583,7 @@ export default function SocialFeedPanel() {
                 />
                 <button
                   onClick={sendMessage}
-                  className="w-10 h-10 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/30"
+                  className="w-10 h-10 rounded-lg bg-cyan-700 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/20"
                 >
                   <Send className="w-4 h-4 text-white" />
                 </button>
@@ -634,7 +634,7 @@ export default function SocialFeedPanel() {
                   <button className="w-10 h-10 rounded-lg bg-gray-800/50 flex items-center justify-center text-gray-400 hover:bg-gray-700/50 hover:text-white transition-colors">
                     <SkipBack className="w-4 h-4" />
                   </button>
-                  <button className="w-12 h-12 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/30">
+                  <button className="w-12 h-12 rounded-lg bg-cyan-700 flex items-center justify-center hover:shadow-lg hover:scale-105 transition-all duration-200 shadow-cyan-500/20">
                     <Play className="w-5 h-5 text-white" />
                   </button>
                   <button

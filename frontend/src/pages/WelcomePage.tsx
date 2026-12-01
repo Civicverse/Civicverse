@@ -24,7 +24,7 @@ export default function WelcomePage() {
             alt="Civicverse Logo" 
             className="w-24 h-24 rounded-full object-cover shadow-[0_0_30px_rgba(255,107,0,0.6)] border border-orange-500/50 mb-4 animate-pulse" 
           />
-          <NeonText size="5xl" gradient={true} className="block mb-4">
+          <NeonText size="5xl" accent className="block mb-4">
             CIVICVERSE
           </NeonText>
           <p className="text-l md:text-xl text-neon-cyan tracking-widest mb-2 uppercase">
@@ -37,7 +37,7 @@ export default function WelcomePage() {
 
         {/* Main content */}
         <AnimatedCard delay={100} className="mb-8">
-          <h2 className="text-2xl font-bold mb-4 gradient-text text-center italic uppercase tracking-tighter">
+          <h2 className="text-2xl font-bold mb-4 heading-accent text-center italic uppercase tracking-tighter">
             Digital Sovereignty Awaits
           </h2>
           <p className="text-gray-300 mb-6 leading-relaxed text-center text-sm">
@@ -77,7 +77,7 @@ export default function WelcomePage() {
           
           <button
             onClick={() => nav('/vault')}
-            className="w-full py-3.5 bg-gradient-to-r from-neon-cyan/20 to-purple-600/20 hover:from-neon-cyan/30 hover:to-purple-600/30 border border-neon-cyan/40 rounded-2xl flex items-center justify-center gap-2 text-xs font-black uppercase text-neon-cyan tracking-wider shadow-[0_0_20px_rgba(0,217,255,0.2)] transition-all"
+            className="w-full py-3.5 bg-cyan-500/10 hover:bg-cyan-500/15 border border-cyan-400/40 rounded-2xl flex items-center justify-center gap-2 text-xs font-black uppercase text-cyan-100 tracking-wider shadow-[0_4px_16px_rgba(34,211,238,0.12)] transition-all"
           >
             <span>ðŸš€</span>
             <span>Instant Guest Pass (Enter Vault & Gathering Grounds)</span>

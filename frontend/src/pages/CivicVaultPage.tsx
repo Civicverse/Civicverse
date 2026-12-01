@@ -50,7 +50,9 @@ import {
   Volume2,
   VolumeX,
   Sliders,
-  Maximize2
+  Maximize2,
+  ImagePlus,
+  Images
 } from 'lucide-react'
 import {
   setFoyerBroadcast,
@@ -63,6 +65,7 @@ import {
   isFoyerFmSharingEnabled,
   setFoyerFmSharingEnabled
 } from '../services/mediaService'
+import { fetchGalleryArtworks, GALLERY_FEED_ERROR_COPY, uploadGalleryArtwork, type GalleryArtwork } from '../services/gallery'
 
 const VAULT_DEFAULT_BACKGROUND_VIDEO_URL = 'https://mylivewallpapers.com/wp-content/uploads/Lifestyle/PREVIEW-Apartment-Night-Rain.mp4'
 
@@ -484,6 +487,11 @@ export default function CivicVaultPage() {
   const [newVideoCivicWatch, setNewVideoCivicWatch] = useState(true)
   const [newVideoBillboards, setNewVideoBillboards] = useState(true)
   const [vaultMediaError, setVaultMediaError] = useState('')
+  const [myGalleryArtworks, setMyGalleryArtworks] = useState<GalleryArtwork[]>([])
+  const [isGalleryLoading, setIsGalleryLoading] = useState(true)
+  const [isUploadingArtwork, setIsUploadingArtwork] = useState(false)
+  const [galleryLoadError, setGalleryLoadError] = useState('')
+  const [galleryUploadError, setGalleryUploadError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -530,6 +538,39 @@ export default function CivicVaultPage() {
     })
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    const civicId = rawUser?.civicId
+    if (!civicId) {
+      setMyGalleryArtworks([])
+      setIsGalleryLoading(false)
+      return () => { active = false }
+    }
+
+    setIsGalleryLoading(true)
+    const refreshGalleryArtworks = async () => {
+      try {
+        const feed = await fetchGalleryArtworks()
+        if (!active) return
+        setMyGalleryArtworks(feed.artworks.filter(artwork => artwork.authorId === civicId))
+        setGalleryLoadError(feed.errors.join(' '))
+      } catch (error) {
+        if (active) {
+          setGalleryLoadError(error instanceof Error ? error.message : 'Gallery artwork could not be loaded.')
+        }
+      } finally {
+        if (active) setIsGalleryLoading(false)
+      }
+    }
+
+    void refreshGalleryArtworks()
+    window.addEventListener('civicverse:gallery-artworks-updated', refreshGalleryArtworks)
+    return () => {
+      active = false
+      window.removeEventListener('civicverse:gallery-artworks-updated', refreshGalleryArtworks)
+    }
+  }, [rawUser?.civicId])
 
   // Video Settings / Broadcast Menu Modal
   const [settingsVideo, setSettingsVideo] = useState<UserVideo | null>(null)
@@ -1018,6 +1059,26 @@ export default function CivicVaultPage() {
     }
   }
 
+  const handleGalleryArtworkUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    setGalleryUploadError('')
+    if (!file) return
+    if (isGuestMode) {
+      setGalleryUploadError('Unlock your Civic ID to upload artwork to the community Gallery.')
+      return
+    }
+
+    setIsUploadingArtwork(true)
+    try {
+      await uploadGalleryArtwork(file)
+    } catch (error) {
+      setGalleryUploadError(error instanceof Error ? error.message : 'The artwork could not be uploaded.')
+    } finally {
+      setIsUploadingArtwork(false)
+    }
+  }
+
   // Handle Add New Video
   const handleAddVideo = (e: React.FormEvent) => {
     e.preventDefault()
@@ -1369,7 +1430,7 @@ export default function CivicVaultPage() {
                 alt="CivicVerse"
                 className="w-7 h-7 rounded-full object-cover border border-orange-500/60 shadow-[0_0_12px_rgba(255,107,0,0.6)]"
               />
-              <span className="font-mono font-black text-sm tracking-wide text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.25)]">
+              <span className="font-display font-black text-sm tracking-wide text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.25)]">
                 civicverse.github.io
               </span>
               <span className="hidden sm:inline-block text-[10px] text-gray-300 font-normal italic pl-2.5 border-l border-[#4a5568]">
@@ -2545,6 +2606,82 @@ export default function CivicVaultPage() {
                 )}
               </div>
             </div>
+
+            {/* GALLERY ARTWORK UPLOADS (DISPLAYED IN THE FOYER GALLERY) */}
+            <section className="myspace-box rounded-lg overflow-hidden border border-stainless-steel">
+              <div className="myspace-table-header flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Images className="w-4 h-4 text-fuchsia-300" />
+                  <span>{user.username}&apos;s Gallery Collection</span>
+                  <span className="text-[9px] font-mono bg-fuchsia-950/80 border border-fuchsia-400/50 text-fuchsia-200 px-2 py-0.5 rounded font-black uppercase">
+                    Foyer Gallery
+                  </span>
+                </div>
+                <label className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[10px] font-black uppercase tracking-wider transition ${
+                  isGuestMode || isUploadingArtwork
+                    ? 'cursor-not-allowed bg-[#303744] text-gray-400'
+                    : 'cursor-pointer bg-fuchsia-400 text-slate-950 hover:bg-fuchsia-300'
+                }`}>
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>{isUploadingArtwork ? 'Uploading…' : 'Upload Artwork'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={event => void handleGalleryArtworkUpload(event)}
+                    disabled={isGuestMode || isUploadingArtwork}
+                    className="sr-only"
+                    aria-label="Upload Gallery artwork"
+                  />
+                </label>
+              </div>
+
+              <div className="p-4 bg-[#111620]/70">
+                <p className="mb-3 text-[11px] text-gray-400">
+                  Upload JPG, PNG, or WebP artwork here. Your collection appears on the walls of the Foyer Gallery and in its visitor display.
+                </p>
+                {isGuestMode && (
+                  <p className="mb-3 rounded border border-amber-400/20 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
+                    Unlock your Civic ID to upload artwork.
+                  </p>
+                )}
+                {galleryUploadError && (
+                  <p role="alert" className="mb-3 rounded border border-rose-400/30 bg-rose-950/30 px-3 py-2 text-[11px] text-rose-200">
+                    {galleryUploadError}
+                  </p>
+                )}
+                {galleryLoadError && (
+                  <div role="status" className="mb-3 rounded border border-amber-400/20 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
+                    <p>{GALLERY_FEED_ERROR_COPY}</p>
+                    <details className="mt-2 text-amber-200/70">
+                      <summary className="cursor-pointer">Technical details</summary>
+                      <p className="mt-1 break-words">{galleryLoadError}</p>
+                    </details>
+                  </div>
+                )}
+                {isGalleryLoading ? (
+                  <p role="status" className="py-6 text-center text-xs text-gray-400">Loading your Gallery artwork…</p>
+                ) : myGalleryArtworks.length ? (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {myGalleryArtworks.map(artwork => (
+                      <figure key={artwork.id} className="overflow-hidden rounded-lg border border-[#354254] bg-[#0b111a]">
+                        <div className="aspect-[4/3] bg-black/50">
+                          <img src={artwork.imageUrl} alt={artwork.title} loading="lazy" className="h-full w-full object-contain" />
+                        </div>
+                        <figcaption className="truncate px-2.5 py-2 text-[11px] font-bold text-gray-200" title={artwork.title}>
+                          {artwork.title}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-[#354254] bg-black/20 py-7 text-center">
+                    <Images className="mx-auto mb-2 h-7 w-7 text-fuchsia-300/70" />
+                    <p className="text-xs font-bold text-gray-200">Your Gallery is ready for its first artwork.</p>
+                    <p className="mt-1 text-[10px] text-gray-500">Uploaded images will be showcased in the Foyer.</p>
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
         </div>
       </main>

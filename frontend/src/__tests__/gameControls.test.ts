@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { getGamepadMoveStick, type GamepadInput } from '../lib/gameControls';
+import { getGamepadMoveStick, getKeyboardMoveStick, type GamepadInput } from '../lib/gameControls';
 
 function createGamepadInput(axes: number[], pressedButtons: number[] = []): GamepadInput {
   return {
@@ -11,6 +11,14 @@ function createGamepadInput(axes: number[], pressedButtons: number[] = []): Game
     })
   };
 }
+
+test('idle keyboard input stays neutral', () => {
+  assert.deepEqual(getKeyboardMoveStick({}), { x: 0, y: 0 });
+});
+
+test('maps WASD and arrow keys to movement axes', () => {
+  assert.deepEqual(getKeyboardMoveStick({ KeyW: true, ArrowRight: true }), { x: 1, y: -1 });
+});
 
 test('maps the standard left stick to normalized walking input', () => {
   assert.deepEqual(getGamepadMoveStick(createGamepadInput([0.6, -0.8])), { x: 0.6, y: -0.8 });

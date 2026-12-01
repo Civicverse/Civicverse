@@ -138,7 +138,7 @@ export function GamePage() {
           </div>
 
           {/* Game Area */}
-          <div className="bg-gradient-civic/10 border-2 border-dashed border-civic-500/50 rounded-xl p-12 mb-8 min-h-64 flex flex-col items-center justify-center">
+          <div className="bg-cyan-500/10 border-2 border-dashed border-cyan-500/40 rounded-xl p-12 mb-8 min-h-64 flex flex-col items-center justify-center">
             {gameState.gameActive ? (
               <>
                 <p className="text-dark-300 text-center mb-8 text-lg">

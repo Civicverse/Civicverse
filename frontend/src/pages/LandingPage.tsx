@@ -28,7 +28,7 @@ export function LandingPage() {
             </button>
             <button
               onClick={() => navigate('/foyer')}
-              className="px-4 py-2 bg-gradient-civic rounded-lg text-white"
+              className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded-lg text-white"
             >
               Open Foyer
             </button>
@@ -40,7 +40,7 @@ export function LandingPage() {
             <h2 className="text-xl font-semibold text-white mb-2">Foyer</h2>
             <p className="text-dark-300 mb-4">Enter the main lobby — access marketplace, missions, and the 3D foyer world.</p>
             <div className="flex gap-2">
-              <button onClick={() => navigate('/foyer')} className="px-4 py-2 bg-gradient-civic rounded-lg text-white">Open Foyer</button>
+              <button onClick={() => navigate('/foyer')} className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded-lg text-white">Open Foyer</button>
             </div>
           </div>
 

@@ -7,15 +7,11 @@ const TOSPage = lazy(() => import('./pages/TOSPage'))
 const WelcomePage = lazy(() => import('./pages/WelcomePage'))
 const SignupPage = lazy(() => import('./pages/SignupPage'))
 const CivicVaultPage = lazy(() => import('./pages/CivicVaultPage'))
-const GalleryPage = lazy(() => import('./pages/GalleryPage'))
 const TreasuryPage = lazy(() => import('./pages/TreasuryPage'))
 const FoyerPage = lazy(() => import('./pages/FoyerPage'))
 const SignInPage = lazy(() => import('./pages/SignInPage'))
 const CharacterCreatorPage = lazy(() =>
   import('./pages/CharacterCreatorPage').then(module => ({ default: module.CharacterCreatorPage }))
-)
-const MissionsPage = lazy(() =>
-  import('./pages/MissionsPage').then(module => ({ default: module.MissionsPage }))
 )
 const CivicWatchPage = lazy(() => import('./pages/CivicWatchPage'))
 const GovernancePage = lazy(() =>
@@ -102,7 +98,7 @@ export default function App() {
               <CivicVaultPage />
             </MainLayout>
           } />
-          <Route path="/gallery" element={<MainLayout><GalleryPage /></MainLayout>} />
+          <Route path="/gallery" element={<Navigate to="/foyer" replace />} />
           <Route path="/treasury" element={
             <MainLayout>
               <TreasuryPage />
@@ -114,6 +110,8 @@ export default function App() {
               <MiningPoolPage />
             </MainLayout>
           } />
+          <Route path="/civicwatch" element={<Navigate to="/signin" replace />} />
+          <Route path="/governance" element={<Navigate to="/signin" replace />} />
           <Route path="/wardrobe" element={
             <MainLayout>
               <CharacterCreatorPage />
@@ -135,11 +133,10 @@ export default function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/vault" element={<CivicVaultPage />} />
-          <Route path="/gallery" element={<GalleryPage />} />
+          <Route path="/gallery" element={<Navigate to="/foyer" replace />} />
           <Route path="/treasury" element={<TreasuryPage />} />
           <Route path="/community-treasury" element={<Navigate to="/treasury" replace />} />
           <Route path="/wardrobe" element={<CharacterCreatorPage />} />
-          <Route path="/missions" element={<MissionsPage />} />
           <Route path="/civicwatch" element={<CivicWatchPage />} />
           <Route path="/governance" element={<GovernancePage />} />
           <Route path="/mining-pool" element={<MiningPoolPage />} />
