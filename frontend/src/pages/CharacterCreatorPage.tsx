@@ -5,7 +5,12 @@ import { NeonText, AnimatedButton } from '../components';
 import { CharacterViewer } from '../components/3d/CharacterViewer';
 import { ArrowLeft, Save, RefreshCw, Shirt, Footprints } from 'lucide-react';
 import { getCharacterSpecies, type CharacterSpecies } from '../lib/characterSpecies';
-import { removeLocalAvatarBackdrop, saveLocalAvatarBackdrop } from '../lib/localAvatarBackdrop';
+import {
+  getAvatarBackdropStorageKey,
+  prepareLocalAvatarBackdrop,
+  removeLocalAvatarBackdrop,
+  saveLocalAvatarBackdrop
+} from '../lib/localAvatarBackdrop';
 
 const DEFAULT_PIERCINGS: NonNullable<CharacterConfig['piercings']> = {
   septum: false,
@@ -49,6 +54,7 @@ const WARDROBE_TABS = ['body', 'outfit', 'style'] as const;
 export function CharacterCreatorPage() {
   const navigate = useNavigate();
   const { user, updateCharacter } = useGameStore();
+  const backdropStorageKey = getAvatarBackdropStorageKey(user?.civicId || 'guest');
   const [saving, setSaving] = useState(false);
   const [backdropBusy, setBackdropBusy] = useState(false);
   const [backdropMessage, setBackdropMessage] = useState('');
@@ -98,8 +104,13 @@ export function CharacterCreatorPage() {
     setBackdropBusy(true);
     setBackdropMessage('');
     try {
-      await saveLocalAvatarBackdrop(file);
-      setBackdropMessage('Background saved in this browser for Wardrobe and Vault.');
+      const playableFile = await prepareLocalAvatarBackdrop(file);
+      await saveLocalAvatarBackdrop(playableFile, backdropStorageKey);
+      setBackdropMessage(
+        playableFile.type === 'image/gif'
+          ? 'Animated background saved locally for this account in Wardrobe and Vault.'
+          : 'Video converted for this browser and saved locally for this account in Wardrobe and Vault.'
+      );
     } catch (error) {
       setBackdropMessage(error instanceof Error ? error.message : 'Could not save the local background.');
     } finally {
@@ -111,7 +122,7 @@ export function CharacterCreatorPage() {
     setBackdropBusy(true);
     setBackdropMessage('');
     try {
-      await removeLocalAvatarBackdrop();
+      await removeLocalAvatarBackdrop(backdropStorageKey);
       setBackdropMessage('Local background removed.');
     } catch (error) {
       setBackdropMessage(error instanceof Error ? error.message : 'Could not remove the local background.');
@@ -140,7 +151,15 @@ export function CharacterCreatorPage() {
       <div className="relative w-full md:w-3/5 h-[50vh] md:h-screen bg-gradient-to-br from-dark-900 via-dark-800 to-black overflow-hidden">
         
         {/* The new High-Fidelity Character Renderer */}
-        <CharacterViewer config={config} className="w-full h-full" animate={true} scale={1.9} withLocalBackdrop />
+        <CharacterViewer
+          config={config}
+          className="w-full h-full"
+          animate={true}
+          scale={1.9}
+          withLocalBackdrop
+          backdropStorageKey={backdropStorageKey}
+          onLocalBackdropError={setBackdropMessage}
+        />
         
         {/* View Controls */}
         <div className="absolute bottom-4 left-4 flex gap-2 z-10">
@@ -172,18 +191,18 @@ export function CharacterCreatorPage() {
         <section className="mb-6 rounded-lg border border-neon-cyan/20 bg-dark-800/70 p-4">
             <h2 className="text-sm font-bold text-white">Avatar Background</h2>
             <p className="mt-1 text-xs text-gray-400">
-                The bundled default plays automatically. Choose an MP4 or WebM for a browser-local override; it is not uploaded. Life Lab's embedded browser has separate storage, so select custom videos there too.
+                Upload an animated GIF, MP4, or WebM to use behind your avatar. It is saved locally in this LIFE LAB browser and is not shared online.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
                 <label className={`cursor-pointer rounded-lg border border-neon-cyan/50 px-3 py-2 text-xs font-bold text-neon-cyan hover:bg-neon-cyan/10 ${backdropBusy ? 'pointer-events-none opacity-50' : ''}`}>
-                    Choose video
+                    Upload background
                     <input
                         type="file"
-                        accept="video/mp4,video/webm"
+                        accept="image/gif,video/mp4,video/webm,.gif,.mp4,.webm"
                         onChange={handleBackdropFile}
                         disabled={backdropBusy}
                         className="sr-only"
-                        aria-label="Choose local avatar background video"
+                        aria-label="Upload an animated GIF, MP4, or WebM avatar background"
                     />
                 </label>
                 <button

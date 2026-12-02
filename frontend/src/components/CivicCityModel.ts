@@ -118,10 +118,8 @@ export interface BillboardHandle {
   stories: BillboardStory[];
   currentStoryIdx: number;
   lastSwitchTime: number;
-  scanlineY: number;
   width: number;
   height: number;
-  isJumbotron?: boolean;
   lastRenderTime?: number;
   update: (elapsed: number, delta: number) => void;
 }
@@ -178,6 +176,7 @@ export interface CityAnimationHandles {
   vehicles: DriveableVehicleHandle[];
   collisionObstacles: CollisionObstacle[];
   walkableSurfaces: WalkableSurface[];
+  mallElevators: MallElevatorHandle[];
   galleryArtworkGroup: THREE.Group;
   galleryInterior: {
     x: number;
@@ -224,6 +223,19 @@ export interface WalkableSurface {
   innerCornerRadius?: number;
 }
 
+export interface MallElevatorHandle {
+  x: number;
+  z: number;
+  car: THREE.Group;
+  stops: number[];
+  currentStopIndex: number;
+  targetStopIndex: number;
+  pickupStopIndex?: number;
+  rideDestinationIndex?: number;
+  isCarryingPlayer: boolean;
+  surface: WalkableSurface;
+}
+
 export interface DriveableVehicleHandle {
   group: THREE.Group;
   label: string;
@@ -257,6 +269,60 @@ export interface SkyBridgeHandle {
   halfWidth: number;
   heightAt: (distance: number) => number;
 }
+
+interface MallSide {
+  axis: 'x' | 'z';
+  sign: -1 | 1;
+}
+
+interface MallWing {
+  u: number;
+  v: number;
+  accent: number;
+  facade: number;
+  clockwiseSide: MallSide;
+  counterClockwiseSide: MallSide;
+}
+
+const MALL_BRIDGE_HEIGHT = 52;
+const MALL_BRIDGE_WIDTH = 12;
+const MALL_BRIDGE_PORTAL_WIDTH = 13.2;
+const MALL_FLOOR_HEIGHT = 0.62;
+const MALL_FLOOR_LEVELS = [13, 26, 39, MALL_BRIDGE_HEIGHT];
+const MALL_FOOTPRINT_EXPANSION = 4;
+const MALL_STREET_SETBACK = 1;
+const MALL_RING_WIDTH = 8.5;
+const MALL_SHOP_DEPTH = 5.4;
+const MALL_STORE_FRONT_WIDTH = 6.2;
+const MALL_STORE_DOOR_WIDTH = 5.2;
+const MALL_STORE_FRONT_HEIGHT = 4.6;
+const MALL_STORE_FRONT_CENTER_Y = MALL_FLOOR_HEIGHT + MALL_STORE_FRONT_HEIGHT / 2;
+const MALL_PODIUM_BOTTOM = 5.4;
+const MALL_LOWER_NEON_Y = 5.6;
+const MALL_SKYWAY_OPENING_BOTTOM = MALL_BRIDGE_HEIGHT - 1.6;
+const MALL_SKYWAY_OPENING_TOP = MALL_BRIDGE_HEIGHT + 2.4;
+const MALL_WINGS: MallWing[] = [
+  {
+    u: -42, v: 42, accent: 0xff4fd8, facade: 0x8eafbe,
+    clockwiseSide: { axis: 'x', sign: 1 },
+    counterClockwiseSide: { axis: 'z', sign: -1 }
+  },
+  {
+    u: 42, v: 42, accent: 0x37d8ff, facade: 0x789eae,
+    clockwiseSide: { axis: 'z', sign: -1 },
+    counterClockwiseSide: { axis: 'x', sign: -1 }
+  },
+  {
+    u: 42, v: -42, accent: 0xffb64d, facade: 0xa0b6be,
+    clockwiseSide: { axis: 'x', sign: -1 },
+    counterClockwiseSide: { axis: 'z', sign: 1 }
+  },
+  {
+    u: -42, v: -42, accent: 0x9d87ff, facade: 0x7796a7,
+    clockwiseSide: { axis: 'z', sign: 1 },
+    counterClockwiseSide: { axis: 'x', sign: 1 }
+  }
+];
 
 // =========================================================================
 // PHOTOREALISTIC PROCEDURAL PBR TEXTURES & SYNTHWAVE GENERATORS
@@ -757,14 +823,14 @@ function createSkyscraperFacadeTexture(): {
   const roughnessCtx = roughnessCanvas.getContext('2d')!;
 
   const facadeGradient = ctx.createLinearGradient(0, 0, size, size);
-  facadeGradient.addColorStop(0, '#a69b83');
-  facadeGradient.addColorStop(0.5, '#918c79');
-  facadeGradient.addColorStop(1, '#78817c');
+  facadeGradient.addColorStop(0, '#405a6b');
+  facadeGradient.addColorStop(0.5, '#263f52');
+  facadeGradient.addColorStop(1, '#152a3a');
   ctx.fillStyle = facadeGradient;
   ctx.fillRect(0, 0, size, size);
   emissiveCtx.fillStyle = '#000000';
   emissiveCtx.fillRect(0, 0, size, size);
-  emissiveCtx.globalAlpha = 0.5;
+  emissiveCtx.globalAlpha = 1;
   heightCtx.fillStyle = '#bcbcbc';
   heightCtx.fillRect(0, 0, size, size);
   roughnessCtx.fillStyle = '#e8e8e8';
@@ -782,8 +848,8 @@ function createSkyscraperFacadeTexture(): {
       const windowY = r * cellH + 4;
       const windowW = cellW - 10;
       const windowH = cellH - 8;
-      const isLit = [0, 1, 2, 4, 5, 7, 8, 9, 11, 13, 14, 16, 19, 23, 26].includes(seed);
-      const lightColor = ['#ffe59c', '#ffdc80', '#fff0b7'][seed % 3];
+      const isLit = [1, 3, 6, 9, 13, 16, 19, 23, 27].includes(seed);
+      const lightColor = ['#fff0a8', '#ffe06a', '#ffd452'][seed % 3];
 
       heightCtx.fillStyle = '#e0e0e0';
       heightCtx.fillRect(c * cellW + 2, r * cellH + 2, cellW - 4, cellH - 4);
@@ -795,7 +861,7 @@ function createSkyscraperFacadeTexture(): {
       roughnessCtx.fillStyle = '#505050';
       roughnessCtx.fillRect(windowX, windowY, windowW, windowH);
 
-      ctx.fillStyle = (r + c) % 2 === 0 ? '#a09680' : '#898676';
+      ctx.fillStyle = (r + c) % 2 === 0 ? '#344e60' : '#263f52';
       ctx.fillRect(c * cellW + 2, r * cellH + 2, cellW - 4, cellH - 4);
       ctx.fillStyle = 'rgba(181, 197, 207, 0.15)';
       ctx.fillRect(c * cellW + 3, (r + 1) * cellH - 3, cellW - 6, 1.5);
@@ -803,14 +869,14 @@ function createSkyscraperFacadeTexture(): {
       heightCtx.fillRect(c * cellW + 3, (r + 1) * cellH - 3, cellW - 6, 2);
       roughnessCtx.fillStyle = '#c8c8c8';
       roughnessCtx.fillRect(c * cellW + 3, (r + 1) * cellH - 3, cellW - 6, 2);
-      ctx.fillStyle = isLit ? '#a68154' : '#263945';
+      ctx.fillStyle = isLit ? '#c29c64' : '#102333';
       ctx.fillRect(windowX, windowY, windowW, windowH);
 
       if (isLit) {
         const roomGradient = ctx.createLinearGradient(0, windowY, 0, windowY + windowH);
-        roomGradient.addColorStop(0, '#fff0bd');
-        roomGradient.addColorStop(0.44, '#e5c57f');
-        roomGradient.addColorStop(1, '#69522d');
+        roomGradient.addColorStop(0, '#ffe4a0');
+        roomGradient.addColorStop(0.44, '#d6a64f');
+        roomGradient.addColorStop(1, '#58401e');
         ctx.fillStyle = roomGradient;
         ctx.fillRect(windowX + 2, windowY + 2, windowW - 4, windowH - 4);
 
@@ -859,14 +925,15 @@ function createSkyscraperFacadeTexture(): {
         ctx.fillRect(windowX + windowW * 0.48, windowY + 5, 2, windowH - 10);
         ctx.fillStyle = 'rgba(60, 42, 24, 0.62)';
         ctx.fillRect(windowX + 2, windowY + windowH * 0.86, windowW - 4, windowH * 0.1);
-        emissiveCtx.fillStyle = lightColor;
-        emissiveCtx.fillRect(windowX, windowY, windowW, windowH);
       } else {
         ctx.fillStyle = 'rgba(91, 145, 180, 0.18)';
         ctx.fillRect(windowX + 2, windowY + 2, windowW - 4, 3);
         ctx.fillStyle = 'rgba(2, 7, 13, 0.48)';
         ctx.fillRect(windowX + 2, windowY + windowH * 0.72, windowW - 4, windowH * 0.22);
       }
+
+      emissiveCtx.fillStyle = lightColor;
+      emissiveCtx.fillRect(c * cellW + 3, r * cellH + 3, cellW - 6, cellH - 6);
 
       const glassSheen = ctx.createLinearGradient(windowX, windowY, windowX + windowW, windowY + windowH);
       glassSheen.addColorStop(0, 'rgba(154, 204, 224, 0.18)');
@@ -882,6 +949,20 @@ function createSkyscraperFacadeTexture(): {
       ctx.lineTo(windowX + windowW * 0.28, windowY + windowH - 2);
       ctx.closePath();
       ctx.fill();
+
+      const dividerWidth = 3;
+      ctx.fillStyle = 'rgba(14, 29, 40, 0.96)';
+      ctx.fillRect(windowX, windowY, windowW, dividerWidth);
+      ctx.fillRect(windowX, windowY + windowH - dividerWidth, windowW, dividerWidth);
+      ctx.fillRect(windowX, windowY, dividerWidth, windowH);
+      ctx.fillRect(windowX + windowW - dividerWidth, windowY, dividerWidth, windowH);
+      ctx.fillRect(windowX + windowW * 0.5 - dividerWidth / 2, windowY + dividerWidth, dividerWidth, windowH - dividerWidth * 2);
+      ctx.fillRect(windowX + dividerWidth, windowY + windowH * 0.58, windowW - dividerWidth * 2, dividerWidth);
+      emissiveCtx.fillStyle = '#000000';
+      emissiveCtx.fillRect(c * cellW + 3, r * cellH + 3, cellW - 6, dividerWidth);
+      emissiveCtx.fillRect(c * cellW + 3, r * cellH + cellH - 3 - dividerWidth, cellW - 6, dividerWidth);
+      emissiveCtx.fillRect(c * cellW + 3, r * cellH + 3, dividerWidth, cellH - 6);
+      emissiveCtx.fillRect(c * cellW + cellW - 3 - dividerWidth, r * cellH + 3, dividerWidth, cellH - 6);
       ctx.strokeStyle = 'rgba(185, 218, 232, 0.62)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(windowX + 1, windowY + 1, windowW - 2, windowH - 2);
@@ -1125,13 +1206,13 @@ function createFacadeStoneTexture(): THREE.CanvasTexture {
   if (!context) throw new Error('Could not create facade stone texture.');
 
   const base = context.createLinearGradient(0, 0, size, size);
-  base.addColorStop(0, '#d6c9b2');
-  base.addColorStop(0.55, '#c2b49d');
-  base.addColorStop(1, '#a99f8d');
+  base.addColorStop(0, '#b0c1c8');
+  base.addColorStop(0.55, '#879ca8');
+  base.addColorStop(1, '#607987');
   context.fillStyle = base;
   context.fillRect(0, 0, size, size);
 
-  const stoneColors = ['#d3c6ae', '#c8bba4', '#bcb29f', '#d9cdb8'];
+  const stoneColors = ['#a4b6bf', '#95a9b3', '#8297a2', '#b2c1c8'];
   const blockWidth = size / 4;
   const blockHeight = size / 5;
   for (let row = 0; row < 5; row += 1) {
@@ -1148,7 +1229,7 @@ function createFacadeStoneTexture(): THREE.CanvasTexture {
   }
   context.globalAlpha = 1;
   for (let fleck = 0; fleck < 1100; fleck += 1) {
-    const tone = 100 + Math.floor(Math.random() * 120);
+    const tone = 104 + Math.floor(Math.random() * 96);
     context.fillStyle = `rgba(${tone}, ${tone - 2}, ${tone - 8}, ${0.025 + Math.random() * 0.05})`;
     context.beginPath();
     context.ellipse(
@@ -1175,19 +1256,137 @@ function createFacadeStoneTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createMallBrickTexture(): THREE.CanvasTexture {
+  const width = 128;
+  const height = 64;
+  const brickWidth = 64;
+  const brickHeight = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create mall brick texture.');
+
+  context.fillStyle = '#aaa095';
+  context.fillRect(0, 0, width, height);
+  const brickColors = ['#8c4e3b', '#a25e47', '#96533f', '#b26b50', '#794534'];
+  for (let row = 0; row < height / brickHeight; row += 1) {
+    const offsetX = row % 2 === 0 ? 0 : -brickWidth / 2;
+    for (let column = -1; column < width / brickWidth + 1; column += 1) {
+      const brickX = column * brickWidth + offsetX;
+      const brickY = row * brickHeight;
+      const colorIndex = (row * 3 + column + brickColors.length) % brickColors.length;
+      context.fillStyle = brickColors[colorIndex];
+      context.fillRect(brickX + 2, brickY + 2, brickWidth - 4, brickHeight - 4);
+      context.fillStyle = 'rgba(255, 220, 191, 0.18)';
+      context.fillRect(brickX + 3, brickY + 3, brickWidth - 6, 2);
+      context.fillStyle = 'rgba(34, 20, 17, 0.28)';
+      context.fillRect(brickX + 2, brickY + brickHeight - 5, brickWidth - 4, 3);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1, 1);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function createModernCladdingTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create modern cladding texture.');
+
+  const cladding = context.createLinearGradient(0, 0, size, size);
+  cladding.addColorStop(0, '#f4f6f7');
+  cladding.addColorStop(0.55, '#e1e6e9');
+  cladding.addColorStop(1, '#cbd3d8');
+  context.fillStyle = cladding;
+  context.fillRect(0, 0, size, size);
+  const panelWidth = size / 4;
+  const panelHeight = size / 4;
+  for (let row = 0; row < 4; row += 1) {
+    for (let column = 0; column < 4; column += 1) {
+      const x = column * panelWidth;
+      const y = row * panelHeight;
+      context.fillStyle = (row + column) % 2 === 0 ? '#f2f5f6' : '#e5eaed';
+      context.fillRect(x + 1, y + 1, panelWidth - 2, panelHeight - 2);
+      context.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      context.fillRect(x + 3, y + 3, panelWidth - 6, 2);
+      context.fillStyle = 'rgba(56, 68, 75, 0.14)';
+      context.fillRect(x + 1, y + panelHeight - 3, panelWidth - 2, 2);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function createMallWindowTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const cellSize = size / 8;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create mall window texture.');
+
+  context.fillStyle = '#283f50';
+  context.fillRect(0, 0, size, size);
+  const glassColors = ['#355366', '#456576', '#2e4a5d', '#527080'];
+  for (let row = 0; row < 8; row += 1) {
+    for (let column = 0; column < 8; column += 1) {
+      const x = column * cellSize;
+      const y = row * cellSize;
+      const seed = (row * 17 + column * 29) % 13;
+      const pane = context.createLinearGradient(x, y, x + cellSize, y + cellSize);
+      pane.addColorStop(0, glassColors[seed % glassColors.length]);
+      pane.addColorStop(0.55, '#263f52');
+      pane.addColorStop(1, '#192f40');
+      context.fillStyle = pane;
+      context.fillRect(x + 3, y + 3, cellSize - 6, cellSize - 6);
+      if (seed === 1 || seed === 8) {
+        context.fillStyle = 'rgba(255, 215, 164, 0.34)';
+        context.fillRect(x + 6, y + 7, cellSize - 12, cellSize - 14);
+      }
+      context.fillStyle = 'rgba(220, 239, 247, 0.18)';
+      context.beginPath();
+      context.moveTo(x + cellSize * 0.72, y + 4);
+      context.lineTo(x + cellSize * 0.88, y + 4);
+      context.lineTo(x + cellSize * 0.36, y + cellSize - 4);
+      context.lineTo(x + cellSize * 0.28, y + cellSize - 4);
+      context.closePath();
+      context.fill();
+      context.strokeStyle = 'rgba(12, 27, 38, 0.82)';
+      context.lineWidth = 3;
+      context.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1, 2);
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  return texture;
+}
+
 // =========================================================================
 // CIVICWATCH JUMBOTRONS DATA & ENGINE (ON BUILDINGS ONLY)
 // =========================================================================
-
-const DEFAULT_BILLBOARD_STORY: BillboardStory = {
-  id: 'civicwatch-empty',
-  title: 'UPLOAD A STORY FROM CIVICWATCH',
-  author: 'CIVICVERSE COMMUNITY',
-  category: 'COMMUNITY FEED',
-  tag: 'OPEN',
-  color: '#00f3ff',
-  sourceUrl: '/civicwatch'
-};
 
 const billboardMediaCache = new Map<string, HTMLImageElement | HTMLVideoElement>();
 
@@ -1228,103 +1427,81 @@ export function updateCityBillboardStories(
   handles: Pick<CityAnimationHandles, 'billboards'>,
   stories: BillboardStory[]
 ): void {
-  const activeStories = stories.length > 0 ? stories : [DEFAULT_BILLBOARD_STORY];
+  const activeStories = stories.filter(story =>
+    (typeof story.videoUrl === 'string' && story.videoUrl.length > 0) ||
+    (typeof story.imageUrl === 'string' && story.imageUrl.length > 0)
+  );
   handles.billboards.forEach((billboard, index) => {
     billboard.stories = activeStories;
-    billboard.currentStoryIdx = index % activeStories.length;
+    billboard.mesh.visible = true;
+    billboard.currentStoryIdx = activeStories.length > 0 ? index % activeStories.length : 0;
     billboard.lastSwitchTime = 0;
-    billboard.mesh.userData.billboardStory = activeStories[billboard.currentStoryIdx];
+    billboard.mesh.userData.billboardStory = activeStories[billboard.currentStoryIdx] || null;
+    renderBillboardCanvas(billboard);
+    billboard.texture.needsUpdate = true;
   });
 }
 
-function renderBillboardCanvas(handle: BillboardHandle, elapsed: number): void {
-  const { canvas, context: ctx, stories, currentStoryIdx, scanlineY, isJumbotron } = handle;
-  const layoutScale = isJumbotron ? canvas.width / 1024 : 1;
-  ctx.setTransform(layoutScale, 0, 0, layoutScale, 0, 0);
-  const w = canvas.width / layoutScale;
-  const h = canvas.height / layoutScale;
-  const story = stories[currentStoryIdx % stories.length];
-  const headerHeight = isJumbotron ? 72 : 54;
-  const mediaBottom = h - (isJumbotron ? 118 : 76);
-  const media = getBillboardMedia(story);
-
-  ctx.fillStyle = '#060913';
+function renderBillboardCanvas(handle: BillboardHandle): void {
+  const { canvas, context: ctx, stories, currentStoryIdx } = handle;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const background = ctx.createLinearGradient(0, 0, w, h);
+  background.addColorStop(0, '#102c3c');
+  background.addColorStop(1, '#061019');
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, w, h);
 
-  const mediaReady = media && (
-    media instanceof HTMLImageElement
-      ? media.complete && media.naturalWidth > 0
-      : media.readyState >= 2 && media.videoWidth > 0
-  );
-  const mediaTop = headerHeight;
-  if (mediaReady && media) {
-    const mediaWidth = media instanceof HTMLImageElement ? media.naturalWidth : media.videoWidth;
-    const mediaHeight = media instanceof HTMLImageElement ? media.naturalHeight : media.videoHeight;
-    const mediaHeightPx = mediaBottom - mediaTop;
-    const scale = Math.max(w / mediaWidth, mediaHeightPx / mediaHeight);
-    const drawWidth = mediaWidth * scale;
-    const drawHeight = mediaHeight * scale;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, mediaTop, w, mediaHeightPx);
-    ctx.clip();
-    ctx.drawImage(media, (w - drawWidth) / 2, mediaTop + (mediaHeightPx - drawHeight) / 2, drawWidth, drawHeight);
-    ctx.fillStyle = 'rgba(3, 8, 20, 0.24)';
-    ctx.fillRect(0, mediaTop, w, mediaHeightPx);
-    ctx.restore();
-  } else {
-    const gradient = ctx.createLinearGradient(0, mediaTop, w, mediaBottom);
-    gradient.addColorStop(0, '#0b1528');
-    gradient.addColorStop(0.55, '#11253b');
-    gradient.addColorStop(1, '#080d19');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, mediaTop, w, mediaBottom - mediaTop);
-    ctx.fillStyle = story.color;
-    ctx.font = `bold ${isJumbotron ? 28 : 18}px monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('CIVICWATCH COMMUNITY FEED', w / 2, (mediaTop + mediaBottom) / 2);
+  const story = stories[currentStoryIdx];
+  if (!story) {
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillRect(28, 35, 5, h - 70);
+    ctx.fillStyle = '#e9fbff';
+    ctx.font = 'bold 31px sans-serif';
+    ctx.fillText('CIVICWATCH', 50, 90);
+    ctx.fillStyle = '#7cecff';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('CITY INFORMATION NETWORK', 51, 120);
+    ctx.fillStyle = '#b7cbd4';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('NO LIVE CITIZEN BROADCAST', 51, 170);
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillRect(51, 190, 90, 3);
+    return;
   }
 
-  const barH = headerHeight;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-  ctx.fillRect(0, 0, w, barH);
-  ctx.fillStyle = story.color;
-  ctx.fillRect(0, barH - 4, w, 4);
-  ctx.font = isJumbotron ? 'bold 28px monospace' : 'bold 20px monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('CIVICWATCH • COMMUNITY UPLOAD', 24, barH / 2);
+  const media = getBillboardMedia(story);
+  if (!media) return;
 
-  ctx.fillStyle = 'rgba(3, 8, 20, 0.88)';
-  ctx.fillRect(0, mediaBottom, w, h - mediaBottom);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = isJumbotron ? 'bold 34px sans-serif' : 'bold 24px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(story.title.slice(0, 56), 28, mediaBottom + (isJumbotron ? 38 : 28), w - 56);
-  ctx.fillStyle = story.color;
-  ctx.font = isJumbotron ? 'bold 19px monospace' : 'bold 14px monospace';
-  ctx.fillText(`${story.author} • ${story.category}`, 28, mediaBottom + (isJumbotron ? 82 : 58), w - 56);
+  const isVideo = media instanceof HTMLVideoElement;
+  const mediaWidth = isVideo ? media.videoWidth : media.naturalWidth;
+  const mediaHeight = isVideo ? media.videoHeight : media.naturalHeight;
+  if (
+    (isVideo && media.readyState < 2) ||
+    (!isVideo && !media.complete) ||
+    mediaWidth === 0 ||
+    mediaHeight === 0
+  ) {
+    ctx.fillStyle = '#e9fbff';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('CIVICWATCH', 28, 55);
+    ctx.fillStyle = '#b7cbd4';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(story.title || 'COMMUNITY BROADCAST', 28, 92, w - 56);
+    return;
+  }
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.10)';
-  for (let sl = 0; sl < h; sl += 8) ctx.fillRect(0, sl, w, 1);
-  const scanGrad = ctx.createLinearGradient(0, scanlineY - 16, 0, scanlineY + 16);
-  scanGrad.addColorStop(0, 'rgba(6, 182, 212, 0)');
-  scanGrad.addColorStop(0.5, 'rgba(6, 182, 212, 0.22)');
-  scanGrad.addColorStop(1, 'rgba(6, 182, 212, 0)');
-  ctx.fillStyle = scanGrad;
-  ctx.fillRect(0, scanlineY - 16, w, 32);
-
-  ctx.strokeStyle = story.color;
-  ctx.lineWidth = isJumbotron ? 8 : 5;
-  ctx.strokeRect(4, 4, w - 8, h - 8);
+  const scale = Math.max(w / mediaWidth, h / mediaHeight);
+  const drawWidth = mediaWidth * scale;
+  const drawHeight = mediaHeight * scale;
+  ctx.drawImage(media, (w - drawWidth) / 2, (h - drawHeight) / 2, drawWidth, drawHeight);
 }
 
 function createBuildingJumbotron(
   w: number,
   h: number,
-  stories: BillboardStory[] = [DEFAULT_BILLBOARD_STORY],
+  stories: BillboardStory[] = [],
   storyOffset = 0
 ): BillboardHandle {
   const canvas = document.createElement('canvas');
@@ -1341,13 +1518,14 @@ function createBuildingJumbotron(
 
   const material = new THREE.MeshBasicMaterial({
     map: texture,
-    side: THREE.DoubleSide,
-    toneMapped: false
+    toneMapped: false,
+    side: THREE.FrontSide
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
-  const activeStories = stories.length > 0 ? stories : [DEFAULT_BILLBOARD_STORY];
-  const initialStoryIdx = storyOffset % activeStories.length;
-  mesh.userData.billboardStory = activeStories[initialStoryIdx];
+  const activeStories = stories;
+  const initialStoryIdx = activeStories.length > 0 ? storyOffset % activeStories.length : 0;
+  mesh.visible = true;
+  mesh.userData.billboardStory = activeStories[initialStoryIdx] || null;
 
   const handle: BillboardHandle = {
     mesh,
@@ -1357,14 +1535,11 @@ function createBuildingJumbotron(
     stories: activeStories,
     currentStoryIdx: initialStoryIdx,
     lastSwitchTime: 0,
-    scanlineY: 0,
     width: w,
     height: h,
-    isJumbotron: true,
     lastRenderTime: 0,
-    update(elapsed: number, delta: number) {
-      const logicalHeight = this.canvas.height / (this.canvas.width / 1024);
-      this.scanlineY = (this.scanlineY + delta * 120) % logicalHeight;
+    update(elapsed: number, _delta: number) {
+      if (this.stories.length === 0) return;
       if (elapsed - this.lastSwitchTime > 8.0) {
         this.currentStoryIdx = (this.currentStoryIdx + 1) % this.stories.length;
         this.lastSwitchTime = elapsed;
@@ -1372,14 +1547,14 @@ function createBuildingJumbotron(
       }
 
       if (elapsed - (this.lastRenderTime || 0) >= 1 / 20) {
-        renderBillboardCanvas(this, elapsed);
+        renderBillboardCanvas(this);
         this.texture.needsUpdate = true;
         this.lastRenderTime = elapsed;
       }
     }
   };
 
-  renderBillboardCanvas(handle, 0);
+  renderBillboardCanvas(handle);
   texture.needsUpdate = true;
   return handle;
 }
@@ -2049,21 +2224,19 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // Building Materials
   const facadeTextures = createSkyscraperFacadeTexture();
   const bldgGlassMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xe5d6b8,
-    map: facadeTextures.map,
+    color: 0xc3d7e0,
+    map: createMallWindowTexture(),
     emissiveMap: facadeTextures.emissiveMap,
-    normalMap: facadeTextures.normalMap,
-    roughnessMap: facadeTextures.roughnessMap,
-    roughness: 0.66,
-    metalness: 0.04,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.4,
-    emissive: 0xffffff,
-    emissiveIntensity: 0.1
+    roughness: 0.24,
+    metalness: 0.26,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.12,
+    emissive: 0xffe1a0,
+    emissiveIntensity: 0.2
   });
-  bldgGlassMaterial.normalScale.set(0.08, 0.08);
 
   const facadeStoneTexture = createFacadeStoneTexture();
+  const modernCladdingTexture = createModernCladdingTexture();
   const bldgDarkFacadeMaterial = new THREE.MeshStandardMaterial({
     color: 0x1d3035,
     roughness: 0.9,
@@ -2084,15 +2257,31 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   bldgCladdingMaterial.normalScale.set(0.24, 0.24);
 
   const bldgConcreteMaterial = new THREE.MeshStandardMaterial({
-    map: facadeStoneTexture,
+    map: modernCladdingTexture,
     normalMap: concretePBR.normalMap,
     roughnessMap: concretePBR.roughnessMap,
-    color: 0xffffff,
-    roughness: 0.84,
-    metalness: 0.035
+    color: 0xf2f4f3,
+    roughness: 0.48,
+    metalness: 0.12
   });
-  bldgConcreteMaterial.normalScale.set(0.24, 0.24);
+  bldgConcreteMaterial.normalScale.set(0.14, 0.14);
 
+  const mallBrickMaterial = new THREE.MeshStandardMaterial({
+    map: createMallBrickTexture(),
+    roughness: 0.9,
+    metalness: 0.02
+  });
+  const mallWallMaterial = new THREE.MeshStandardMaterial({
+    map: modernCladdingTexture,
+    roughness: 0.42,
+    metalness: 0.14
+  });
+  const mallWindowMaterial = bldgGlassMaterial;
+  const mallWindowFrameMaterial = new THREE.MeshStandardMaterial({
+    color: 0x536874,
+    roughness: 0.34,
+    metalness: 0.72
+  });
   const bldgBalconyGlassMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xa8d8e5,
     transparent: true,
@@ -2181,6 +2370,13 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     0x68bfff,
     0xffbd66
   ].map(color => new THREE.MeshBasicMaterial({ color }));
+  const mallAccentMaterials = MALL_WINGS.map(theme => new THREE.MeshStandardMaterial({
+    color: theme.accent,
+    emissive: theme.accent,
+    emissiveIntensity: 0.48,
+    metalness: 0.58,
+    roughness: 0.26
+  }));
 
   // Geometry collections for merging
   const asphaltGeometries: THREE.BufferGeometry[] = [];
@@ -2195,6 +2391,10 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const bldgGlassGeometries: THREE.BufferGeometry[] = [];
   const bldgDarkGeometries: THREE.BufferGeometry[] = [];
   const bldgConcreteGeometries: THREE.BufferGeometry[] = [];
+  const mallBrickGeometries: THREE.BufferGeometry[] = [];
+  const mallWallGeometries: THREE.BufferGeometry[] = [];
+  const mallWindowGeometries: THREE.BufferGeometry[] = [];
+  const mallWindowFrameGeometries: THREE.BufferGeometry[] = [];
   const bldgBalconyGlassGeometries: THREE.BufferGeometry[] = [];
   const bldgBalconyPlantGeometries: THREE.BufferGeometry[] = [];
   const bldgStorefrontGlassGeometries: THREE.BufferGeometry[] = [];
@@ -2210,6 +2410,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const interiorScreenMatrices: THREE.Matrix4[] = [];
   const interiorLightMatrices: THREE.Matrix4[] = [];
   const bldgNeonGeometries: THREE.BufferGeometry[][] = bldgNeonMaterials.map(() => []);
+  const mallAccentGeometries: THREE.BufferGeometry[][] = mallAccentMaterials.map(() => []);
 
   const billboards: BillboardHandle[] = [];
   const beaconLights: THREE.Mesh[] = [];
@@ -2217,6 +2418,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const vehicles: DriveableVehicleHandle[] = [];
   const collisionObstacles: CollisionObstacle[] = [];
   const walkableSurfaces: WalkableSurface[] = [];
+  const mallElevators: MallElevatorHandle[] = [];
 
   // CONSTANTS & DIMENSIONS
   const ROUNDABOUT_INNER_R = 14.0;
@@ -2989,7 +3191,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // -----------------------------------------------------------------------
   // 5. BUILDINGS ARCHITECTURE & JUMBOTRONS (MOUNTED ON BUILDINGS ONLY)
   // -----------------------------------------------------------------------
-  const claddingPalette = [0xd7c3a2, 0xc3a08d, 0x9ca9a2, 0x98a9b5, 0xb9ab91];
+  const claddingPalette = [0xa8bec7, 0x91aab6, 0x829eaa, 0x9bb7c4, 0xb6c4ca];
   const activeCladdingTint = new THREE.Color();
   const addBuildingComponent = (geo: THREE.BufferGeometry, targetArray: THREE.BufferGeometry[]) => {
     if (targetArray === bldgDarkGeometries) {
@@ -3048,9 +3250,19 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       facingAngle: number;
       storyOffset: number;
       allSides?: boolean;
+      mallWingIndex?: number;
     }
   ) => {
-    const pos = uToWorld(u, v);
+    const mallWing = jumbotronConfig?.mallWingIndex === undefined
+      ? undefined
+      : MALL_WINGS[jumbotronConfig.mallWingIndex];
+    const mallInset = mallWing
+      ? MALL_FOOTPRINT_EXPANSION / 2 + MALL_STREET_SETBACK
+      : 0;
+    const pos = uToWorld(
+      u - Math.sign(u) * mallInset,
+      v - Math.sign(v) * mallInset
+    );
     const x = pos.x;
     const z = pos.z;
 
@@ -3059,23 +3271,58 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const nonBillboardProfile = nonBillboardIndex < 0
       ? undefined
       : nonBillboardProfiles[nonBillboardIndex % nonBillboardProfiles.length];
-    const { style, baseW, baseD, baseH } = getTowerFootprint(u, v);
-    activeCladdingTint.setHex(
-      claddingPalette[(designIndex + style) % claddingPalette.length] ?? 0xd7c3a2
-    );
+    const footprint = getTowerFootprint(u, v);
+    const style = footprint.style;
+    const baseW = footprint.baseW + (mallWing ? MALL_FOOTPRINT_EXPANSION : 0);
+    const baseD = footprint.baseD + (mallWing ? MALL_FOOTPRINT_EXPANSION : 0);
+    const baseH = footprint.baseH;
+    const interiorIndex = nonBillboardIndex >= 0 ? nonBillboardIndex : designIndex + 18;
+    const storefrontHeight = mallWing ? MALL_STORE_FRONT_HEIGHT : 3.4;
+    const storefrontCenterY = mallWing ? MALL_STORE_FRONT_CENTER_Y : 2.32;
+    const entryWidth = mallWing ? MALL_STORE_FRONT_WIDTH : 2.5 + (interiorIndex % 4) * 0.25;
+    const doorOpeningWidth = mallWing ? MALL_STORE_DOOR_WIDTH : entryWidth;
+    const frontWindowWidth = (baseW - entryWidth) / 2;
+    if (mallWing) activeCladdingTint.setHex(mallWing.facade);
+    else activeCladdingTint.setHex(claddingPalette[(designIndex + style) % claddingPalette.length] ?? 0xd7c3a2);
     const neonIndex = Math.abs(Math.round(u * 17 + v * 13 + (u * v) / 5)) % bldgNeonGeometries.length;
     const neonGeometries = bldgNeonGeometries[neonIndex];
     const collisionScale = nonBillboardProfile
       ? 1.03 + (nonBillboardProfile.topScale - 0.68) * 0.2
       : 1;
     const collisionPadding = jumbotronConfig ? 0.2 : 0.35;
-    collisionObstacles.push({
-      x,
-      z,
-      halfWidth: (baseW * collisionScale) / 2 + collisionPadding,
-      halfDepth: (baseD * collisionScale) / 2 + collisionPadding,
-      rotationY: Math.PI / 4
+    const localToWorld = (localX: number, localZ: number) => ({
+      x: x + Math.cos(Math.PI / 4) * localX + Math.sin(Math.PI / 4) * localZ,
+      z: z - Math.sin(Math.PI / 4) * localX + Math.cos(Math.PI / 4) * localZ
     });
+    const mallDoorSides = mallWing
+      ? [mallWing.clockwiseSide, mallWing.counterClockwiseSide]
+      : [];
+    if (mallWing) {
+      const addWallCollision = (axis: MallSide['axis'], sign: -1 | 1, sideLength: number) => {
+        const localX = axis === 'x' ? sign * baseW / 2 : 0;
+        const localZ = axis === 'z' ? sign * baseD / 2 : 0;
+        const center = localToWorld(localX, localZ);
+        collisionObstacles.push({
+          x: center.x,
+          z: center.z,
+          halfWidth: sideLength / 2,
+          halfDepth: 0.7,
+          rotationY: Math.PI / 4 + (axis === 'x' ? Math.PI / 2 : 0)
+        });
+      };
+      for (const sign of [-1, 1] as const) {
+        addWallCollision('x', sign, baseD);
+        addWallCollision('z', sign, baseW);
+      }
+    } else {
+      collisionObstacles.push({
+        x,
+        z,
+        halfWidth: (baseW * collisionScale) / 2 + collisionPadding,
+        halfDepth: (baseD * collisionScale) / 2 + collisionPadding,
+        rotationY: Math.PI / 4
+      });
+    }
 
     const addTowerComponent = (
       width: number,
@@ -3093,6 +3340,162 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       addBuildingComponent(geometry, targetArray);
     };
 
+    const addTowerPerimeterBand = (
+      width: number,
+      depth: number,
+      height: number,
+      y: number,
+      targetArray: THREE.BufferGeometry[],
+      thickness = 0.22
+    ) => {
+      for (const sign of [-1, 1]) {
+        addTowerComponent(width, height, thickness, 0, y, sign * (depth / 2), targetArray);
+        addTowerComponent(thickness, height, depth - thickness * 2, sign * (width / 2), y, 0, targetArray);
+      }
+    };
+
+    if (mallWing) {
+      const shellHeight = maxH;
+      const wallThickness = 0.6;
+      addTowerComponent(
+        baseW,
+        shellHeight,
+        wallThickness,
+        0,
+        shellHeight / 2,
+        baseD / 2 - wallThickness / 2,
+        mallWallGeometries
+      );
+      addTowerComponent(
+        baseW,
+        shellHeight,
+        wallThickness,
+        0,
+        shellHeight / 2,
+        -baseD / 2 + wallThickness / 2,
+        mallWallGeometries
+      );
+      addTowerComponent(
+        wallThickness,
+        shellHeight,
+        baseD - wallThickness,
+        baseW / 2 - wallThickness / 2,
+        shellHeight / 2,
+        0,
+        mallWallGeometries
+      );
+      addTowerComponent(
+        wallThickness,
+        shellHeight,
+        baseD - wallThickness,
+        -baseW / 2 + wallThickness / 2,
+        shellHeight / 2,
+        0,
+        mallWallGeometries
+      );
+      addTowerComponent(
+        baseW,
+        wallThickness,
+        baseD,
+        0,
+        shellHeight - wallThickness / 2,
+        0,
+        mallWallGeometries
+      );
+
+      const windowStartY = baseH + 0.2;
+      const windowTopY = shellHeight - wallThickness - 0.35;
+      const windowHeight = windowTopY - windowStartY;
+      const windowCenterY = (windowStartY + windowTopY) / 2;
+      for (const axis of ['x', 'z'] as const) {
+        const faceLength = axis === 'x' ? baseD : baseW;
+        const panelWidth = faceLength - wallThickness;
+        for (const sign of [-1, 1] as const) {
+          const windowPanel = axis === 'x'
+            ? new THREE.BoxGeometry(0.12, windowHeight, panelWidth)
+            : new THREE.BoxGeometry(panelWidth, windowHeight, 0.12);
+          scaleTextureUvs(windowPanel, panelWidth / 25.6, windowHeight / 64);
+          windowPanel.translate(
+            axis === 'x' ? sign * (baseW / 2 + 0.06) : 0,
+            windowCenterY,
+            axis === 'x' ? 0 : sign * (baseD / 2 + 0.06)
+          );
+          windowPanel.rotateY(Math.PI / 4);
+          windowPanel.translate(x, 0, z);
+          addBuildingComponent(windowPanel, mallWindowGeometries);
+
+          for (let offset = -faceLength / 2 + 3.2; offset < faceLength / 2 - 1; offset += 3.2) {
+            addTowerComponent(
+              0.12,
+              windowHeight,
+              0.12,
+              axis === 'x' ? sign * (baseW / 2 + 0.16) : offset,
+              windowCenterY,
+              axis === 'x' ? offset : sign * (baseD / 2 + 0.16),
+              mallWindowFrameGeometries
+            );
+          }
+        }
+      }
+
+      for (let bandY = windowStartY + 0.38; bandY < windowTopY - 0.4; bandY += 4.2) {
+        addTowerPerimeterBand(
+          baseW + 0.35,
+          baseD + 0.35,
+          0.76,
+          bandY,
+          mallWallGeometries,
+          0.42
+        );
+      }
+
+      if (jumbotronConfig) {
+        const { h, facingAngle, storyOffset, allSides = false } = jumbotronConfig;
+        const screenAngles = allSides
+          ? [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]
+          : [facingAngle];
+        const lowerScreenY = MALL_LOWER_NEON_Y;
+        const upperScreenY = baseH - 0.65;
+        const screenHeight = Math.min(h, upperScreenY - lowerScreenY - 0.3);
+        const screenY = (lowerScreenY + upperScreenY) / 2;
+        screenAngles.forEach((angle, sideIndex) => {
+          const faceIndex = ((Math.round((angle - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4;
+          const faceDepth = faceIndex % 2 === 0 ? baseD : baseW;
+          const screenWidth = faceDepth - 0.5;
+          const forwardDist = faceDepth / 2 + 0.12;
+          const screenX = x + Math.sin(angle) * forwardDist;
+          const screenZ = z + Math.cos(angle) * forwardDist;
+          const billboard = createBuildingJumbotron(
+            screenWidth,
+            screenHeight,
+            [],
+            storyOffset + sideIndex
+          );
+          billboard.mesh.position.set(screenX, screenY, screenZ);
+          billboard.mesh.rotation.y = angle;
+          cityGroup.add(billboard.mesh);
+          billboards.push(billboard);
+        });
+      }
+      return;
+    }
+
+    const addMallBrickComponent = (
+      width: number,
+      height: number,
+      depth: number,
+      localX: number,
+      localY: number,
+      localZ: number
+    ) => {
+      const geometry = new THREE.BoxGeometry(width, height, depth);
+      scaleTextureUvs(geometry, Math.max(width, depth), height * 5);
+      geometry.translate(localX, localY, localZ);
+      geometry.rotateY(Math.PI / 4);
+      geometry.translate(x, 0, z);
+      addBuildingComponent(geometry, mallBrickGeometries);
+    };
+
     const addStorefrontPanel = (
       width: number,
       height: number,
@@ -3107,6 +3510,42 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       geometry.rotateY(Math.PI / 4);
       geometry.translate(x, 0, z);
       addBuildingComponent(geometry, bldgStorefrontGlassGeometries);
+    };
+
+    const addMallPodiumFacades = () => {
+      if (!mallWing) return;
+      const thickness = 0.5;
+      const addPanel = (
+        axis: MallSide['axis'],
+        sign: -1 | 1,
+        start: number,
+        end: number,
+        bottom: number,
+        top: number
+      ) => {
+        const height = top - bottom;
+        if (height <= 0 || end <= start) return;
+        const width = end - start;
+        const geometry = axis === 'x'
+          ? new THREE.BoxGeometry(thickness, height, width)
+          : new THREE.BoxGeometry(width, height, thickness);
+        scaleTextureUvs(geometry, 1, 0.2);
+        geometry.translate(
+          axis === 'x' ? sign * (baseW / 2 - thickness / 2) : (start + end) / 2,
+          (bottom + top) / 2,
+          axis === 'x' ? (start + end) / 2 : sign * (baseD / 2 - thickness / 2)
+        );
+        geometry.rotateY(Math.PI / 4);
+        geometry.translate(x, 0, z);
+        addBuildingComponent(geometry, bldgGlassGeometries);
+      };
+
+      for (const axis of ['x', 'z'] as const) {
+        const sideLength = axis === 'x' ? baseD : baseW;
+        for (const sign of [-1, 1] as const) {
+          addPanel(axis, sign, -sideLength / 2, sideLength / 2, podiumBottom, baseH);
+        }
+      }
     };
 
     const recordInteriorBox = (
@@ -3133,11 +3572,13 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       matrices.push(instance.matrix.clone());
     };
 
-    const podiumBottom = 4.2;
+    const podiumBottom = mallWing ? MALL_PODIUM_BOTTOM : 4.2;
     const podiumTop = baseH + 0.15;
     const podiumHeight = podiumTop - podiumBottom;
     const podiumCenterY = (podiumTop + podiumBottom) / 2;
-    if (!nonBillboardProfile) {
+    if (mallWing) {
+      addMallPodiumFacades();
+    } else if (!nonBillboardProfile) {
       const podiumGeo = new THREE.BoxGeometry(baseW, podiumHeight, baseD);
       scaleTextureUvs(podiumGeo, 1, 0.2);
       podiumGeo.rotateY(Math.PI / 4);
@@ -3183,73 +3624,215 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       bldgConcreteGeometries
     );
 
-    const interiorIndex = nonBillboardIndex >= 0 ? nonBillboardIndex : designIndex + 18;
-    const storefrontHeight = 3.4;
-    const storefrontCenterY = 2.32;
-    const entryWidth = 2.5 + (interiorIndex % 4) * 0.25;
-    const frontWindowWidth = (baseW - entryWidth) / 2;
-
-    addTowerComponent(
-      baseW - 4.0,
-      0.16,
-      baseD - 4.0,
-      0,
-      0.53,
-      0,
-      bldgStoreFloorGeometries
-    );
-    addTowerComponent(
-      baseW - 5.0,
-      0.16,
-      baseD - 5.0,
-      0,
-      3.98,
-      0,
-      bldgStoreDisplayGeometries
-    );
-
-    for (const side of [-1, 1]) {
+    if (!mallWing) {
       addTowerComponent(
-        1.0,
-        podiumBottom,
-        baseD,
-        side * (baseW / 2 - 0.5),
-        podiumBottom / 2,
+        baseW - 4.0,
+        0.16,
+        baseD - 4.0,
         0,
+        0.53,
+        0,
+        bldgStoreFloorGeometries
+      );
+      addTowerComponent(
+        baseW - 5.0,
+        0.16,
+        baseD - 5.0,
+        0,
+        3.98,
+        0,
+        bldgStoreDisplayGeometries
+      );
+    }
+
+    if (!mallWing) {
+      for (const side of [-1, 1]) {
+        addTowerComponent(
+          1.0,
+          podiumBottom,
+          baseD,
+          side * (baseW / 2 - 0.5),
+          podiumBottom / 2,
+          0,
+          bldgConcreteGeometries
+        );
+      }
+    }
+    if (!mallWing) {
+      addTowerComponent(
+        baseW,
+        podiumBottom,
+        1.0,
+        0,
+        podiumBottom / 2,
+        -baseD / 2 + 0.5,
         bldgConcreteGeometries
       );
     }
-    addTowerComponent(
-      baseW,
-      podiumBottom,
-      1.0,
-      0,
-      podiumBottom / 2,
-      -baseD / 2 + 0.5,
-      bldgConcreteGeometries
-    );
 
-    addStorefrontPanel(
-      frontWindowWidth,
-      storefrontHeight,
-      -entryWidth / 2 - frontWindowWidth / 2,
-      storefrontCenterY,
-      baseD / 2
-    );
-    addStorefrontPanel(
-      frontWindowWidth,
-      storefrontHeight,
-      entryWidth / 2 + frontWindowWidth / 2,
-      storefrontCenterY,
-      baseD / 2
-    );
-    addStorefrontPanel(
-      entryWidth,
-      storefrontHeight,
-      0,
-      storefrontCenterY,
-      baseD / 2
-    );
+    if (mallWing) {
+      const groundWallHeight = podiumBottom - MALL_FLOOR_HEIGHT;
+      const groundWallCenterY = (podiumBottom + MALL_FLOOR_HEIGHT) / 2;
+      for (const side of [
+        { axis: 'x', sign: -1 },
+        { axis: 'x', sign: 1 },
+        { axis: 'z', sign: -1 },
+        { axis: 'z', sign: 1 }
+      ] as MallSide[]) {
+        const sideLength = side.axis === 'x' ? baseD : baseW;
+        const hasDoor = mallDoorSides.some(door => door.axis === side.axis && door.sign === side.sign);
+        const faceRotation = side.axis === 'x'
+          ? side.sign * Math.PI / 2
+          : side.sign < 0 ? Math.PI : 0;
+        const addPanel = (offset: number, width: number) => {
+          if (side.axis === 'x') {
+            addStorefrontPanel(
+              width,
+              storefrontHeight,
+              side.sign * baseW / 2,
+              storefrontCenterY,
+              offset,
+              faceRotation
+            );
+          } else {
+            addStorefrontPanel(
+              width,
+              storefrontHeight,
+              offset,
+              storefrontCenterY,
+              side.sign * baseD / 2,
+              faceRotation
+            );
+          }
+        };
+        if (!hasDoor) {
+          if (side.axis === 'x') {
+            addMallBrickComponent(
+              0.62,
+              groundWallHeight,
+              sideLength,
+              side.sign * (baseW / 2 - 0.31),
+              groundWallCenterY,
+              0
+            );
+          } else {
+            addMallBrickComponent(
+              sideLength,
+              groundWallHeight,
+              0.62,
+              0,
+              groundWallCenterY,
+              side.sign * (baseD / 2 - 0.31)
+            );
+          }
+          continue;
+        }
+
+        const outerPanelWidth = (sideLength - entryWidth) / 2;
+        const sideLightWidth = (entryWidth - doorOpeningWidth) / 2;
+        addPanel(-(entryWidth / 2 + outerPanelWidth / 2), outerPanelWidth);
+        addPanel(entryWidth / 2 + outerPanelWidth / 2, outerPanelWidth);
+        for (const sideLight of [-1, 1]) {
+          addPanel(
+            sideLight * (doorOpeningWidth / 2 + sideLightWidth / 2),
+            sideLightWidth
+          );
+        }
+      }
+
+      const frontX = mallDoorSides.find(side => side.axis === 'x');
+      const frontZ = mallDoorSides.find(side => side.axis === 'z');
+      if (frontX && frontZ) {
+        addMallBrickComponent(
+          1.65,
+          groundWallHeight,
+          1.65,
+          frontX.sign * (baseW / 2 - 0.55),
+          groundWallCenterY,
+          frontZ.sign * (baseD / 2 - 0.55)
+        );
+      }
+
+      const groundFloorWidth = baseW - 4.4;
+      const groundFloorDepth = baseD - 4.4;
+      const groundFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(groundFloorWidth, groundFloorDepth),
+        interiorFloorMaterial
+      );
+      groundFloor.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
+      groundFloor.position.set(x, MALL_FLOOR_HEIGHT, z);
+      groundFloor.receiveShadow = true;
+      cityGroup.add(groundFloor);
+
+      walkableSurfaces.push({
+        x,
+        z,
+        width: groundFloorWidth,
+        depth: groundFloorDepth,
+        cornerRadius: 0,
+        rotationY: Math.PI / 4,
+        height: MALL_FLOOR_HEIGHT
+      });
+
+      const accentGeometries = mallAccentGeometries[jumbotronConfig?.mallWingIndex ?? 0] || mallAccentGeometries[0];
+      const addMallEntrance = (side: MallSide) => {
+        const frameY = storefrontCenterY;
+        const postY = frameY;
+        const offset = doorOpeningWidth / 2;
+        const headerY = storefrontCenterY + storefrontHeight / 2 + 0.12;
+        if (side.axis === 'x') {
+          for (const sideOffset of [-1, 1]) {
+            addTowerComponent(
+              0.2, storefrontHeight, 0.2,
+              side.sign * (baseW / 2 + 0.04), postY, sideOffset * offset,
+              accentGeometries
+            );
+          }
+          addTowerComponent(
+            0.2, 0.2, doorOpeningWidth + 0.3,
+            side.sign * (baseW / 2 + 0.04), headerY, 0,
+            accentGeometries
+          );
+        } else {
+          for (const sideOffset of [-1, 1]) {
+            addTowerComponent(
+              0.2, storefrontHeight, 0.2,
+              sideOffset * offset, postY, side.sign * (baseD / 2 + 0.04),
+              accentGeometries
+            );
+          }
+          addTowerComponent(
+            doorOpeningWidth + 0.3, 0.2, 0.2,
+            0, headerY, side.sign * (baseD / 2 + 0.04),
+            accentGeometries
+          );
+        }
+
+      };
+      mallDoorSides.forEach(addMallEntrance);
+    } else {
+      addStorefrontPanel(
+        frontWindowWidth,
+        storefrontHeight,
+        -entryWidth / 2 - frontWindowWidth / 2,
+        storefrontCenterY,
+        baseD / 2
+      );
+      addStorefrontPanel(
+        frontWindowWidth,
+        storefrontHeight,
+        entryWidth / 2 + frontWindowWidth / 2,
+        storefrontCenterY,
+        baseD / 2
+      );
+      addStorefrontPanel(
+        entryWidth,
+        storefrontHeight,
+        0,
+        storefrontCenterY,
+        baseD / 2
+      );
+    }
 
     addTowerComponent(
       baseW - 4.0,
@@ -3261,12 +3844,14 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       bldgConcreteGeometries
     );
     const awningWidth = baseW - 3.2;
+    const awningY = mallWing ? MALL_STORE_FRONT_CENTER_Y + MALL_STORE_FRONT_HEIGHT / 2 + 0.2 : 4.10;
+    const awningLipY = mallWing ? awningY - 0.19 : 3.91;
     addTowerComponent(
       awningWidth,
       0.16,
       1.35,
       0,
-      4.10,
+      awningY,
       baseD / 2 + 0.38,
       awningGeometries
     );
@@ -3275,7 +3860,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       0.24,
       0.10,
       0,
-      3.91,
+      awningLipY,
       baseD / 2 + 1.02,
       awningGeometries
     );
@@ -3307,7 +3892,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
           0.16,
           baseD - 3.2,
           side * (baseW / 2 + 0.38),
-          4.10,
+          awningY,
           0,
           awningGeometries
         );
@@ -3316,7 +3901,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
           0.24,
           baseD - 3.2,
           side * (baseW / 2 + 1.02),
-          3.91,
+          awningLipY,
           0,
           awningGeometries
         );
@@ -3346,7 +3931,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         0.16,
         1.35,
         0,
-        4.10,
+        awningY,
         -baseD / 2 - 0.38,
         awningGeometries
       );
@@ -3355,7 +3940,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         0.24,
         0.10,
         0,
-        3.91,
+        awningLipY,
         -baseD / 2 - 1.02,
         awningGeometries
       );
@@ -3371,6 +3956,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         );
       }
 
+      if (!mallWing) {
       for (const side of [-1, 1]) {
         const planterX = side * (entryWidth / 2 + 1.4);
         const planterZ = baseD / 2 + 0.70;
@@ -3482,105 +4068,110 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
           }
         }
       }
+      }
     }
 
     const counterWidth = 4.4 + (interiorIndex % 5) * 0.55;
     const counterDepth = 1.0 + (interiorIndex % 3) * 0.16;
     const counterZ = -baseD / 2 + 5.2;
-    addTowerComponent(
-      counterWidth,
-      1.05,
-      counterDepth,
-      0,
-      1.18,
-      counterZ,
-      bldgStoreFixtureGeometries
-    );
-    addTowerComponent(
-      counterWidth + 0.18,
-      0.12,
-      counterDepth + 0.18,
-      0,
-      1.76,
-      counterZ,
-      bldgStoreDisplayGeometries
-    );
-
-    const storeLayout = interiorIndex % 4;
-    if (storeLayout === 0) {
-      const tableCount = 1 + interiorIndex % 2;
-      for (let table = 0; table < tableCount; table++) {
-        const localX = (table - (tableCount - 1) / 2) * 5.2;
-        const localZ = -1.0 + (interiorIndex % 3) * 0.7;
-        addTowerComponent(2.0, 0.16, 1.6, localX, 1.0, localZ, bldgStoreDisplayGeometries);
-        addTowerComponent(0.18, 0.72, 0.18, localX, 0.58, localZ, bldgStoreFixtureGeometries);
-        for (const seatSide of [-1, 1]) {
-          addTowerComponent(
-            0.72,
-            0.66,
-            0.72,
-            localX + seatSide * 1.45,
-            0.88,
-            localZ,
-            bldgStoreFixtureGeometries
-          );
-        }
-      }
-    } else if (storeLayout === 1) {
-      const shelfWidth = baseW * 0.38;
-      const shelfZ = -baseD / 2 + 1.45;
+    if (!mallWing) {
       addTowerComponent(
-        shelfWidth,
-        2.15,
-        0.58,
+        counterWidth,
+        1.05,
+        counterDepth,
         0,
-        1.68,
-        shelfZ,
+        1.18,
+        counterZ,
         bldgStoreFixtureGeometries
       );
-      for (let shelf = 0; shelf < 3; shelf++) {
-        addTowerComponent(
-          shelfWidth - 0.24,
-          0.14,
-          0.66,
-          0,
-          0.92 + shelf * 0.62,
-          shelfZ + 0.04,
-          bldgStoreDisplayGeometries
-        );
-      }
-    } else if (storeLayout === 2) {
-      const pedestalCount = 2 + interiorIndex % 2;
-      for (let pedestal = 0; pedestal < pedestalCount; pedestal++) {
-        const localX = (pedestal - (pedestalCount - 1) / 2) * 4.0;
-        const pedestalHeight = 0.92 + ((interiorIndex + pedestal) % 3) * 0.28;
-        addTowerComponent(
-          1.55,
-          pedestalHeight,
-          1.55,
-          localX,
-          0.61 + pedestalHeight / 2,
-          0,
-          bldgStoreFixtureGeometries
-        );
-        addTowerComponent(
-          1.72,
-          0.12,
-          1.72,
-          localX,
-          0.61 + pedestalHeight,
-          0,
-          bldgStoreDisplayGeometries
-        );
-      }
-    } else {
-      addTowerComponent(5.2, 0.92, 1.35, 0, 1.07, 0.4, bldgStoreFixtureGeometries);
-      addTowerComponent(2.8, 0.72, 1.1, -4.0, 0.97, -1.6, bldgStoreFixtureGeometries);
-      addTowerComponent(2.8, 0.72, 1.1, 4.0, 0.97, -1.6, bldgStoreFixtureGeometries);
-      addTowerComponent(3.2, 0.16, 1.6, 0, 1.05, 2.8, bldgStoreDisplayGeometries);
+      addTowerComponent(
+        counterWidth + 0.18,
+        0.12,
+        counterDepth + 0.18,
+        0,
+        1.76,
+        counterZ,
+        bldgStoreDisplayGeometries
+      );
     }
 
-    if (interiorIndex % 3 !== 1) {
+    const storeLayout = interiorIndex % 4;
+    if (!mallWing) {
+      if (storeLayout === 0) {
+        const tableCount = 1 + interiorIndex % 2;
+        for (let table = 0; table < tableCount; table++) {
+          const localX = (table - (tableCount - 1) / 2) * 5.2;
+          const localZ = -1.0 + (interiorIndex % 3) * 0.7;
+          addTowerComponent(2.0, 0.16, 1.6, localX, 1.0, localZ, bldgStoreDisplayGeometries);
+          addTowerComponent(0.18, 0.72, 0.18, localX, 0.58, localZ, bldgStoreFixtureGeometries);
+          for (const seatSide of [-1, 1]) {
+            addTowerComponent(
+              0.72,
+              0.66,
+              0.72,
+              localX + seatSide * 1.45,
+              0.88,
+              localZ,
+              bldgStoreFixtureGeometries
+            );
+          }
+        }
+      } else if (storeLayout === 1) {
+        const shelfWidth = baseW * 0.38;
+        const shelfZ = -baseD / 2 + 1.45;
+        addTowerComponent(
+          shelfWidth,
+          2.15,
+          0.58,
+          0,
+          1.68,
+          shelfZ,
+          bldgStoreFixtureGeometries
+        );
+        for (let shelf = 0; shelf < 3; shelf++) {
+          addTowerComponent(
+            shelfWidth - 0.24,
+            0.14,
+            0.66,
+            0,
+            0.92 + shelf * 0.62,
+            shelfZ + 0.04,
+            bldgStoreDisplayGeometries
+          );
+        }
+      } else if (storeLayout === 2) {
+        const pedestalCount = 2 + interiorIndex % 2;
+        for (let pedestal = 0; pedestal < pedestalCount; pedestal++) {
+          const localX = (pedestal - (pedestalCount - 1) / 2) * 4.0;
+          const pedestalHeight = 0.92 + ((interiorIndex + pedestal) % 3) * 0.28;
+          addTowerComponent(
+            1.55,
+            pedestalHeight,
+            1.55,
+            localX,
+            0.61 + pedestalHeight / 2,
+            0,
+            bldgStoreFixtureGeometries
+          );
+          addTowerComponent(
+            1.72,
+            0.12,
+            1.72,
+            localX,
+            0.61 + pedestalHeight,
+            0,
+            bldgStoreDisplayGeometries
+          );
+        }
+      } else {
+        addTowerComponent(5.2, 0.92, 1.35, 0, 1.07, 0.4, bldgStoreFixtureGeometries);
+        addTowerComponent(2.8, 0.72, 1.1, -4.0, 0.97, -1.6, bldgStoreFixtureGeometries);
+        addTowerComponent(2.8, 0.72, 1.1, 4.0, 0.97, -1.6, bldgStoreFixtureGeometries);
+        addTowerComponent(3.2, 0.16, 1.6, 0, 1.05, 2.8, bldgStoreDisplayGeometries);
+      }
+    }
+
+    if (!mallWing && interiorIndex % 3 !== 1) {
       for (const localX of [-baseW * 0.32, baseW * 0.32]) {
         addTowerComponent(0.85, 0.48, 0.85, localX, 0.85, baseD / 2 - 3.2, bldgStoreFixtureGeometries);
         const storePlant = new THREE.DodecahedronGeometry(0.62, 0);
@@ -3591,16 +4182,18 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       }
     }
 
-    for (const localX of [-baseW * 0.24, 0, baseW * 0.24]) {
-      addTowerComponent(
-        2.7,
-        0.14,
-        1.35,
-        localX,
-        3.82,
-        0,
-        bldgStoreWarmLightGeometries
-      );
+    if (!mallWing) {
+      for (const localX of [-baseW * 0.24, 0, baseW * 0.24]) {
+        addTowerComponent(
+          2.7,
+          0.14,
+          1.35,
+          localX,
+          3.82,
+          0,
+          bldgStoreWarmLightGeometries
+        );
+      }
     }
     if (nonBillboardProfile) {
       const storeLight = new THREE.PointLight(0xffc887, 4.5, 18, 2);
@@ -3609,47 +4202,115 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     }
 
     if (jumbotronConfig) {
-      for (const localX of [-baseW / 2 + 1.4, baseW / 2 - 1.4]) {
-        for (const localZ of [-baseD / 2 + 1.4, baseD / 2 - 1.4]) {
-          addTowerComponent(
-            0.72,
-            baseH - 2.6,
-            0.72,
-            localX,
-            baseH / 2 + 0.15,
-            localZ,
-            stainlessGeometries
-          );
+      if (!mallWing) {
+        for (const localX of [-baseW / 2 + 1.4, baseW / 2 - 1.4]) {
+          for (const localZ of [-baseD / 2 + 1.4, baseD / 2 - 1.4]) {
+            addTowerComponent(
+              0.72,
+              baseH - 2.6,
+              0.72,
+              localX,
+              baseH / 2 + 0.15,
+              localZ,
+              stainlessGeometries
+            );
+          }
         }
       }
 
-      addTowerComponent(
-        baseW + 1.4,
-        0.38,
-        baseD + 1.4,
-        0,
-        baseH - 0.65,
-        0,
-        neonGeometries
-      );
-      addTowerComponent(
-        baseW + 0.2,
-        0.25,
-        baseD + 0.2,
-        0,
-        4.3,
-        0,
-        neonGeometries
-      );
+      if (mallWing) {
+        addTowerPerimeterBand(baseW + 1.4, baseD + 1.4, 0.38, baseH - 0.65, neonGeometries, 0.38);
+        addTowerPerimeterBand(baseW + 0.2, baseD + 0.2, 0.25, MALL_LOWER_NEON_Y, neonGeometries, 0.25);
+      } else {
+        addTowerComponent(baseW + 1.4, 0.38, baseD + 1.4, 0, baseH - 0.65, 0, neonGeometries);
+        addTowerComponent(baseW + 0.2, 0.25, baseD + 0.2, 0, 4.3, 0, neonGeometries);
+      }
     }
 
     const midH = maxH * 0.65;
     const midW = baseW - 6.0;
     const midD = baseD - 6.0;
-    const midGeo = new THREE.BoxGeometry(midW, midH, midD);
-    midGeo.rotateY(Math.PI / 4);
-    midGeo.translate(x, baseH + midH / 2, z);
-    addBuildingComponent(midGeo, bldgGlassGeometries);
+    if (mallWing) {
+      const addMidFacadePanel = (
+        axis: MallSide['axis'],
+        sign: -1 | 1,
+        start: number,
+        end: number,
+        bottom: number,
+        top: number
+      ) => {
+        const height = top - bottom;
+        if (height <= 0 || end <= start) return;
+        const width = end - start;
+        const thickness = 0.5;
+        const geometry = axis === 'x'
+          ? new THREE.BoxGeometry(thickness, height, width)
+          : new THREE.BoxGeometry(width, height, thickness);
+        scaleTextureUvs(geometry, 1, 0.2);
+        geometry.translate(
+          axis === 'x' ? sign * (midW / 2 - thickness / 2) : (start + end) / 2,
+          (bottom + top) / 2,
+          axis === 'x' ? (start + end) / 2 : sign * (midD / 2 - thickness / 2)
+        );
+        geometry.rotateY(Math.PI / 4);
+        geometry.translate(x, 0, z);
+        addBuildingComponent(geometry, bldgGlassGeometries);
+      };
+
+      for (const axis of ['x', 'z'] as const) {
+        const sideLength = axis === 'x' ? midD : midW;
+        for (const sign of [-1, 1] as const) {
+          const hasPortal = mallDoorSides.some(side => side.axis === axis && side.sign === sign);
+          if (!hasPortal) {
+            addMidFacadePanel(axis, sign, -sideLength / 2, sideLength / 2, baseH, baseH + midH);
+            continue;
+          }
+
+          const halfOpening = MALL_BRIDGE_PORTAL_WIDTH / 2;
+          addMidFacadePanel(axis, sign, -sideLength / 2, -halfOpening, baseH, baseH + midH);
+          addMidFacadePanel(axis, sign, halfOpening, sideLength / 2, baseH, baseH + midH);
+          addMidFacadePanel(
+            axis,
+            sign,
+            -sideLength / 2,
+            sideLength / 2,
+            baseH,
+            MALL_SKYWAY_OPENING_BOTTOM
+          );
+          addMidFacadePanel(
+            axis,
+            sign,
+            -sideLength / 2,
+            sideLength / 2,
+            MALL_SKYWAY_OPENING_TOP,
+            baseH + midH
+          );
+        }
+      }
+    } else {
+      const midGeo = new THREE.BoxGeometry(midW, midH, midD);
+      scaleTextureUvs(midGeo, midW / 25.6, midH / 64);
+      midGeo.rotateY(Math.PI / 4);
+      midGeo.translate(x, baseH + midH / 2, z);
+      addBuildingComponent(midGeo, bldgGlassGeometries);
+
+      for (const axis of ['x', 'z'] as const) {
+        const faceLength = axis === 'x' ? midD : midW;
+        for (const sign of [-1, 1] as const) {
+          for (let offset = -faceLength / 2 + 3.2; offset < faceLength / 2 - 1; offset += 3.2) {
+            addTowerComponent(
+              0.12,
+              midH,
+              0.12,
+              axis === 'x' ? sign * (midW / 2 + 0.16) : offset,
+              baseH + midH / 2,
+              axis === 'x' ? offset : sign * (midD / 2 + 0.16),
+              mallWindowFrameGeometries
+            );
+          }
+        }
+      }
+    }
 
     const finHeight = midH - 0.8;
     const finY = baseH + midH / 2;
@@ -3657,136 +4318,600 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const finDepth = 0.22;
     for (const side of [-1, 1]) {
       for (const alongFace of [-midW * 0.32, 0, midW * 0.32]) {
-        addTowerComponent(
-          finWidth,
-          finHeight,
-          finDepth,
-          alongFace,
-          finY,
-          side * (midD / 2 + finDepth / 2 - 0.02),
-          bldgConcreteGeometries
-        );
-        addTowerComponent(
-          finDepth,
-          finHeight,
-          finWidth,
-          side * (midW / 2 + finDepth / 2 - 0.02),
-          finY,
-          alongFace,
-          bldgConcreteGeometries
-        );
+        if (!(mallDoorSides.some(portal => portal.axis === 'z' && portal.sign === side) && alongFace === 0)) {
+          addTowerComponent(
+            finWidth,
+            finHeight,
+            finDepth,
+            alongFace,
+            finY,
+            side * (midD / 2 + finDepth / 2 - 0.02),
+            bldgConcreteGeometries
+          );
+        }
+        if (!(mallDoorSides.some(portal => portal.axis === 'x' && portal.sign === side) && alongFace === 0)) {
+          addTowerComponent(
+            finDepth,
+            finHeight,
+            finWidth,
+            side * (midW / 2 + finDepth / 2 - 0.02),
+            finY,
+            alongFace,
+            bldgConcreteGeometries
+          );
+        }
       }
     }
 
-    for (let bandY = baseH + 3.35; bandY < baseH + midH - 1.0; bandY += 4.2) {
-      for (const side of [-1, 1]) {
-        addTowerComponent(
-          midW + 0.24,
-          0.14,
-          0.22,
-          0,
-          bandY,
-          side * (midD / 2 + 0.07),
-          bldgConcreteGeometries
-        );
-        addTowerComponent(
-          0.22,
-          0.14,
-          midD + 0.24,
-          side * (midW / 2 + 0.07),
-          bandY,
-          0,
-          bldgConcreteGeometries
-        );
-      }
+    for (let bandY = baseH + 0.58; bandY < baseH + midH - 1.0; bandY += 4.2) {
+      addTowerPerimeterBand(
+        midW + 0.35,
+        midD + 0.35,
+        0.76,
+        bandY,
+        bldgConcreteGeometries,
+        0.42
+      );
     }
 
     const interiorWidth = Math.max(5, midW - 3.2);
     const interiorDepth = Math.max(5, midD - 3.2);
-    let interiorFloorIndex = 0;
-    for (let floorY = baseH + 3.35; floorY < baseH + midH - 1.5; floorY += 4.2) {
-      recordInteriorBox(
-        interiorFloorMatrices,
-        0,
-        floorY,
-        0,
-        interiorWidth,
-        0.16,
-        interiorDepth
-      );
-      recordInteriorBox(
-        interiorLightMatrices,
-        0,
-        floorY + 3.55,
-        0,
-        interiorWidth * 0.4,
-        0.055,
-        0.16
-      );
+    if (mallWing) {
+      const atriumWidth = interiorWidth - MALL_RING_WIDTH * 2;
+      const atriumDepth = interiorDepth - MALL_RING_WIDTH * 2;
+      const mallIndex = jumbotronConfig?.mallWingIndex ?? 0;
+      const accentGeometries = mallAccentGeometries[mallIndex] ?? mallAccentGeometries[0];
+      const addMallFloorComponent = (
+        width: number,
+        depth: number,
+        localX: number,
+        localY: number,
+        localZ: number
+      ) => {
+        const thickness = 0.28;
+        const geometry = new THREE.BoxGeometry(width, thickness, depth);
+        scaleTextureUvs(geometry, width / 2, depth / 2);
+        geometry.translate(localX, localY, localZ);
+        geometry.rotateY(Math.PI / 4);
+        geometry.translate(x, 0, z);
+        addBuildingComponent(geometry, bldgStoreFloorGeometries);
+      };
+      const addMallRingFloor = (floorY: number) => {
+        const thickness = 0.28;
+        const innerWidth = interiorWidth - MALL_RING_WIDTH * 2;
+        const innerDepth = interiorDepth - MALL_RING_WIDTH * 2;
+        addMallFloorComponent(
+          interiorWidth,
+          MALL_RING_WIDTH,
+          0,
+          floorY - thickness / 2,
+          interiorDepth / 2 - MALL_RING_WIDTH / 2,
+        );
+        addMallFloorComponent(
+          interiorWidth,
+          MALL_RING_WIDTH,
+          0,
+          floorY - thickness / 2,
+          -interiorDepth / 2 + MALL_RING_WIDTH / 2,
+        );
+        addMallFloorComponent(
+          MALL_RING_WIDTH,
+          innerDepth,
+          interiorWidth / 2 - MALL_RING_WIDTH / 2,
+          floorY - thickness / 2,
+          0,
+        );
+        addMallFloorComponent(
+          MALL_RING_WIDTH,
+          innerDepth,
+          -interiorWidth / 2 + MALL_RING_WIDTH / 2,
+          floorY - thickness / 2,
+          0,
+        );
+        const trimHeight = 0.06;
+        const trimY = floorY + trimHeight / 2;
+        addTowerComponent(
+          interiorWidth,
+          trimHeight,
+          0.08,
+          0,
+          trimY,
+          atriumDepth / 2,
+          neonGeometries
+        );
+        addTowerComponent(
+          interiorWidth,
+          trimHeight,
+          0.08,
+          0,
+          trimY,
+          -atriumDepth / 2,
+          neonGeometries
+        );
+        addTowerComponent(
+          0.08,
+          trimHeight,
+          atriumDepth,
+          atriumWidth / 2,
+          trimY,
+          0,
+          neonGeometries
+        );
+        addTowerComponent(
+          0.08,
+          trimHeight,
+          atriumDepth,
+          -atriumWidth / 2,
+          trimY,
+          0,
+          neonGeometries
+        );
+        walkableSurfaces.push({
+          x,
+          z,
+          width: interiorWidth,
+          depth: interiorDepth,
+          cornerRadius: 0.2,
+          innerWidth,
+          innerDepth,
+          innerCornerRadius: 0.2,
+          rotationY: Math.PI / 4,
+          height: floorY
+        });
+      };
 
-      const roomOffsets = [
-        [-interiorWidth * 0.22, interiorDepth * 0.2],
-        [interiorWidth * 0.22, -interiorDepth * 0.2]
-      ];
-      roomOffsets.forEach(([deskX, deskZ], roomIndex) => {
-        const deskY = floorY + 0.88;
-        recordInteriorBox(interiorFurnitureMatrices, deskX, deskY, deskZ, 2.4, 0.14, 1.05);
-        for (const legX of [-0.98, 0.98]) {
-          for (const legZ of [-0.38, 0.38]) {
-            recordInteriorBox(
-              interiorFurnitureMatrices,
-              deskX + legX,
-              floorY + 0.43,
-              deskZ + legZ,
-              0.09,
-              0.78,
-              0.09
-            );
+      const addShopBays = (floorY: number) => {
+        const shopWallHeight = 3.6;
+        const bayCount = 3;
+        const addShopSide = (axis: MallSide['axis'], sign: -1 | 1) => {
+          const sideLength = axis === 'x' ? interiorDepth : interiorWidth;
+          const outerEdge = axis === 'x' ? interiorWidth / 2 : interiorDepth / 2;
+          const innerEdge = outerEdge - MALL_SHOP_DEPTH;
+          const bayWidth = sideLength / bayCount;
+
+          for (let bay = 0; bay <= bayCount; bay += 1) {
+            const alongSide = -sideLength / 2 + bay * bayWidth;
+            if (axis === 'x') {
+              addTowerComponent(
+                MALL_SHOP_DEPTH,
+                shopWallHeight,
+                0.16,
+                sign * (outerEdge - MALL_SHOP_DEPTH / 2),
+                floorY + shopWallHeight / 2,
+                alongSide,
+                mallWallGeometries
+              );
+            } else {
+              addTowerComponent(
+                0.16,
+                shopWallHeight,
+                MALL_SHOP_DEPTH,
+                alongSide,
+                floorY + shopWallHeight / 2,
+                sign * (outerEdge - MALL_SHOP_DEPTH / 2),
+                mallWallGeometries
+              );
+            }
           }
+
+          for (let bay = 0; bay < bayCount; bay += 1) {
+            const centerAlong = -sideLength / 2 + (bay + 0.5) * bayWidth;
+            const postOffset = bayWidth / 2 - 0.24;
+            for (const postSide of [-1, 1]) {
+              if (axis === 'x') {
+                addTowerComponent(
+                  0.18,
+                  shopWallHeight,
+                  0.18,
+                  sign * innerEdge,
+                  floorY + shopWallHeight / 2,
+                  centerAlong + postSide * postOffset,
+                  accentGeometries
+                );
+              } else {
+                addTowerComponent(
+                  0.18,
+                  shopWallHeight,
+                  0.18,
+                  centerAlong + postSide * postOffset,
+                  floorY + shopWallHeight / 2,
+                  sign * innerEdge,
+                  accentGeometries
+                );
+              }
+            }
+            if (axis === 'x') {
+              addTowerComponent(
+                0.18,
+                0.18,
+                bayWidth - 0.24,
+                sign * innerEdge,
+                floorY + shopWallHeight,
+                centerAlong,
+                accentGeometries
+              );
+            } else {
+              addTowerComponent(
+                bayWidth - 0.24,
+                0.18,
+                0.18,
+                centerAlong,
+                floorY + shopWallHeight,
+                sign * innerEdge,
+                accentGeometries
+              );
+            }
+          }
+        };
+
+        for (const side of [-1, 1] as const) {
+          addShopSide('x', side);
+          addShopSide('z', side);
         }
-        recordInteriorBox(
-          interiorFurnitureMatrices,
-          deskX,
-          floorY + 0.53,
-          deskZ - 0.82,
-          0.72,
-          0.14,
-          0.7
-        );
-        recordInteriorBox(
-          interiorFurnitureMatrices,
-          deskX,
-          floorY + 0.95,
-          deskZ - 1.12,
-          0.72,
-          0.85,
-          0.12
-        );
-        if ((interiorFloorIndex + roomIndex) % 2 === 0) {
-          recordInteriorBox(
-            interiorScreenMatrices,
-            deskX,
+      };
+
+      const addAtriumRail = (
+        axis: MallSide['axis'],
+        sign: -1 | 1,
+        start: number,
+        end: number,
+        floorY: number
+      ) => {
+        const length = end - start;
+        if (length <= 0.2) return;
+        if (axis === 'x') {
+          addTowerComponent(
+            length,
+            1.05,
+            0.12,
+            (start + end) / 2,
+            floorY + 0.66,
+            sign * (atriumDepth / 2),
+            bldgBalconyGlassGeometries
+          );
+          addTowerComponent(
+            length,
+            0.12,
+            0.12,
+            (start + end) / 2,
             floorY + 1.24,
-            deskZ + 0.28,
-            0.76,
-            0.48,
-            0.07
+            sign * (atriumDepth / 2),
+            stainlessGeometries
+          );
+        } else {
+          addTowerComponent(
+            0.12,
+            1.05,
+            length,
+            sign * (atriumWidth / 2),
+            floorY + 0.66,
+            (start + end) / 2,
+            bldgBalconyGlassGeometries
+          );
+          addTowerComponent(
+            0.12,
+            0.12,
+            length,
+            sign * (atriumWidth / 2),
+            floorY + 1.24,
+            (start + end) / 2,
+            stainlessGeometries
           );
         }
+      };
+
+      const elevatorWidth = 3.2;
+      const elevatorDepth = 3.2;
+      const elevatorZ = -atriumDepth / 2 + 4.4;
+      const elevatorLandingDepth = elevatorZ + elevatorDepth / 2 + atriumDepth / 2;
+      const elevatorLandingZ = -atriumDepth / 2 + elevatorLandingDepth / 2;
+      const escalatorCenters = [-1.35, 1.35];
+      MALL_FLOOR_LEVELS.forEach((floorY, floorIndex) => {
+        addMallRingFloor(floorY);
+        if (floorIndex < 3) addShopBays(floorY);
+
+        for (const side of [-1, 1] as const) {
+          const gaps = escalatorCenters.map(center => ({ center, width: 2.9 }));
+          if (side === -1) gaps.push({ center: 0, width: elevatorWidth + 0.4 });
+          const intervals = gaps
+            .map(gap => ({
+              start: Math.max(-atriumWidth / 2, gap.center - gap.width / 2),
+              end: Math.min(atriumWidth / 2, gap.center + gap.width / 2)
+            }))
+            .sort((first, second) => first.start - second.start);
+          let start = -atriumWidth / 2;
+          intervals.forEach(interval => {
+            addAtriumRail('x', side, start, interval.start, floorY);
+            start = Math.max(start, interval.end);
+          });
+          addAtriumRail('x', side, start, atriumWidth / 2, floorY);
+        }
+
+        for (const side of [-1, 1] as const) {
+          addAtriumRail('z', side, -atriumDepth / 2, atriumDepth / 2, floorY);
+        }
       });
-      interiorFloorIndex += 1;
+
+      MALL_FLOOR_LEVELS.forEach(floorY => {
+        addMallFloorComponent(
+          elevatorWidth,
+          elevatorLandingDepth,
+          0,
+          floorY - 0.14,
+          elevatorLandingZ
+        );
+        walkableSurfaces.push({
+          ...localToWorld(0, elevatorLandingZ),
+          width: elevatorWidth,
+          depth: elevatorLandingDepth,
+          cornerRadius: 0,
+          rotationY: Math.PI / 4,
+          height: floorY
+        });
+      });
+
+      const elevatorHeight = MALL_BRIDGE_HEIGHT - MALL_FLOOR_HEIGHT;
+      const elevatorCenterY = (MALL_BRIDGE_HEIGHT + MALL_FLOOR_HEIGHT) / 2;
+      for (const side of [-1, 1] as const) {
+        addTowerComponent(
+          0.16,
+          elevatorHeight,
+          0.16,
+          side * (elevatorWidth / 2 + 0.2),
+          elevatorCenterY,
+          elevatorZ - elevatorDepth / 2 - 0.2,
+          stainlessGeometries
+        );
+        addTowerComponent(
+          0.16,
+          elevatorHeight,
+          0.16,
+          side * (elevatorWidth / 2 + 0.2),
+          elevatorCenterY,
+          elevatorZ + elevatorDepth / 2 + 0.2,
+          stainlessGeometries
+        );
+      }
+
+      const elevatorPosition = localToWorld(0, elevatorZ);
+      const elevatorCar = new THREE.Group();
+      elevatorCar.name = `MallElevatorCar_${mallIndex}`;
+      elevatorCar.position.set(elevatorPosition.x, MALL_FLOOR_HEIGHT, elevatorPosition.z);
+      elevatorCar.rotation.y = Math.PI / 4;
+      const elevatorFloor = new THREE.Mesh(
+        new THREE.BoxGeometry(elevatorWidth, 0.16, elevatorDepth),
+        bldgStoreFloorMaterial
+      );
+      elevatorFloor.position.y = -0.08;
+      elevatorFloor.receiveShadow = true;
+      elevatorCar.add(elevatorFloor);
+      const elevatorCabinHeight = 2.8;
+      const elevatorGlass = bldgBalconyGlassMaterial;
+      const elevatorBack = new THREE.Mesh(
+        new THREE.BoxGeometry(elevatorWidth, elevatorCabinHeight, 0.08),
+        elevatorGlass
+      );
+      elevatorBack.position.set(0, elevatorCabinHeight / 2, -elevatorDepth / 2 + 0.04);
+      elevatorCar.add(elevatorBack);
+      for (const side of [-1, 1] as const) {
+        const elevatorSide = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, elevatorCabinHeight, elevatorDepth),
+          elevatorGlass
+        );
+        elevatorSide.position.set(side * (elevatorWidth / 2 - 0.04), elevatorCabinHeight / 2, 0);
+        elevatorCar.add(elevatorSide);
+      }
+      cityGroup.add(elevatorCar);
+
+      const elevatorSurface: WalkableSurface = {
+        x: elevatorPosition.x,
+        z: elevatorPosition.z,
+        width: elevatorWidth - 0.2,
+        depth: elevatorDepth - 0.2,
+        cornerRadius: 0,
+        rotationY: Math.PI / 4,
+        height: MALL_FLOOR_HEIGHT
+      };
+      walkableSurfaces.push(elevatorSurface);
+      mallElevators.push({
+        x: elevatorPosition.x,
+        z: elevatorPosition.z,
+        car: elevatorCar,
+        stops: [MALL_FLOOR_HEIGHT, ...MALL_FLOOR_LEVELS],
+        currentStopIndex: 0,
+        targetStopIndex: 0,
+        isCarryingPlayer: false,
+        surface: elevatorSurface
+      });
+
+      const escalatorRun = Math.min(16, interiorDepth);
+      MALL_FLOOR_LEVELS.forEach((upperFloorY, escalatorIndex) => {
+        const lowerFloorY = escalatorIndex === 0
+          ? MALL_FLOOR_HEIGHT
+          : MALL_FLOOR_LEVELS[escalatorIndex - 1];
+        const rise = upperFloorY - lowerFloorY;
+        const centerY = (lowerFloorY + upperFloorY) / 2;
+        const slope = Math.atan(rise / escalatorRun);
+        const addSlopedEscalatorBox = (
+          width: number,
+          height: number,
+          depth: number,
+          localX: number,
+          localY: number,
+          localZ: number,
+          riseDirection: number,
+          target: THREE.BufferGeometry[]
+        ) => {
+          const geometry = new THREE.BoxGeometry(width, height, depth);
+          geometry.rotateX(-riseDirection * slope);
+          geometry.translate(localX, localY, localZ);
+          geometry.rotateY(Math.PI / 4);
+          geometry.translate(x, 0, z);
+          addBuildingComponent(geometry, target);
+        };
+
+        escalatorCenters.forEach((centerX, escalatorLane) => {
+          const riseDirection = escalatorLane === 0 ? -1 : 1;
+          const escalatorWidth = 2.4;
+          const stepCount = Math.ceil(rise / 0.22);
+
+          addSlopedEscalatorBox(
+            0.1,
+            0.14,
+            escalatorRun,
+            centerX - escalatorWidth / 2,
+            centerY + 0.08,
+            0,
+            riseDirection,
+            stainlessGeometries
+          );
+          addSlopedEscalatorBox(
+            0.1,
+            0.14,
+            escalatorRun,
+            centerX + escalatorWidth / 2,
+            centerY + 0.08,
+            0,
+            riseDirection,
+            stainlessGeometries
+          );
+
+          for (let step = 0; step < stepCount; step += 1) {
+            const localZ = -escalatorRun / 2 + (step + 0.5) * escalatorRun / stepCount;
+            const stepY = centerY + (localZ / escalatorRun) * riseDirection * rise;
+            addTowerComponent(
+              escalatorWidth - 0.2,
+              0.12,
+              Math.max(0.28, escalatorRun / stepCount),
+              centerX,
+              stepY,
+              localZ,
+              bldgStoreFloorGeometries
+            );
+          }
+
+          const escalatorPosition = localToWorld(centerX, 0);
+          walkableSurfaces.push({
+            x: escalatorPosition.x,
+            z: escalatorPosition.z,
+            width: escalatorWidth - 0.2,
+            depth: escalatorRun,
+            cornerRadius: 0,
+            rotationY: Math.PI / 4,
+            height: centerY,
+            slopeRise: riseDirection * rise
+          });
+        });
+      });
+
+      mallDoorSides.forEach(side => {
+        const landingWidth = side.axis === 'x' ? 4.2 : MALL_BRIDGE_WIDTH;
+        const landingDepth = side.axis === 'x' ? MALL_BRIDGE_WIDTH : 4.2;
+        const landingX = side.axis === 'x' ? side.sign * (midW / 2 - 2.1) : 0;
+        const landingZ = side.axis === 'z' ? side.sign * (midD / 2 - 2.1) : 0;
+        addTowerComponent(
+          landingWidth,
+          0.28,
+          landingDepth,
+          landingX,
+          MALL_BRIDGE_HEIGHT - 0.14,
+          landingZ,
+          bldgStoreFloorGeometries
+        );
+        walkableSurfaces.push({
+          ...localToWorld(landingX, landingZ),
+          width: landingWidth,
+          depth: landingDepth,
+          cornerRadius: 0,
+          rotationY: Math.PI / 4,
+          height: MALL_BRIDGE_HEIGHT
+        });
+      });
+    }
+
+    if (!mallWing) {
+      let interiorFloorIndex = 0;
+      for (let floorY = baseH + 3.35; floorY < baseH + midH - 1.5; floorY += 4.2) {
+        recordInteriorBox(
+          interiorFloorMatrices,
+          0,
+          floorY,
+          0,
+          interiorWidth,
+          0.16,
+          interiorDepth
+        );
+        recordInteriorBox(
+          interiorLightMatrices,
+          0,
+          floorY + 3.55,
+          0,
+          interiorWidth * 0.4,
+          0.055,
+          0.16
+        );
+
+        const roomOffsets = [
+          [-interiorWidth * 0.22, interiorDepth * 0.2],
+          [interiorWidth * 0.22, -interiorDepth * 0.2]
+        ];
+        roomOffsets.forEach(([deskX, deskZ], roomIndex) => {
+          const deskY = floorY + 0.88;
+          recordInteriorBox(interiorFurnitureMatrices, deskX, deskY, deskZ, 2.4, 0.14, 1.05);
+          for (const legX of [-0.98, 0.98]) {
+            for (const legZ of [-0.38, 0.38]) {
+              recordInteriorBox(
+                interiorFurnitureMatrices,
+                deskX + legX,
+                floorY + 0.43,
+                deskZ + legZ,
+                0.09,
+                0.78,
+                0.09
+              );
+            }
+          }
+          recordInteriorBox(
+            interiorFurnitureMatrices,
+            deskX,
+            floorY + 0.53,
+            deskZ - 0.82,
+            0.72,
+            0.14,
+            0.7
+          );
+          recordInteriorBox(
+            interiorFurnitureMatrices,
+            deskX,
+            floorY + 0.95,
+            deskZ - 1.12,
+            0.72,
+            0.85,
+            0.12
+          );
+          if ((interiorFloorIndex + roomIndex) % 2 === 0) {
+            recordInteriorBox(
+              interiorScreenMatrices,
+              deskX,
+              floorY + 1.24,
+              deskZ + 0.28,
+              0.76,
+              0.48,
+              0.07
+            );
+          }
+        });
+        interiorFloorIndex += 1;
+      }
     }
 
     for (const heightRatio of [0.2, 0.4, 0.6, 0.8]) {
-      addTowerComponent(
-        midW + 0.42,
-        0.14,
-        midD + 0.42,
-        0,
-        baseH + midH * heightRatio,
-        0,
-        stainlessGeometries
-      );
+      const bandY = baseH + midH * heightRatio;
+      if (mallWing) {
+        addTowerPerimeterBand(midW + 0.42, midD + 0.42, 0.14, bandY, stainlessGeometries);
+      } else {
+        addTowerComponent(midW + 0.42, 0.14, midD + 0.42, 0, bandY, 0, stainlessGeometries);
+      }
     }
 
     const balconyLevels = nonBillboardProfile || jumbotronConfig
@@ -3992,47 +5117,80 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const crownH = maxH * (nonBillboardProfile ? 0.14 : 0.20);
     const crownW = nonBillboardProfile ? midW * nonBillboardProfile.roofScale : midW - 6.0;
     const crownD = nonBillboardProfile ? midD * nonBillboardProfile.roofScale : midD - 6.0;
-    const crownGeo = style === 1
-      ? new THREE.CylinderGeometry(crownW * 0.30, crownW * 0.58, crownH, 8)
-      : new THREE.BoxGeometry(crownW, crownH, crownD);
-    if (style !== 1) crownGeo.rotateY(Math.PI / 4);
-    crownGeo.translate(x, baseH + midH + crownH / 2, z);
-    addBuildingComponent(crownGeo, bldgDarkGeometries);
+    const mallRoofStyle = jumbotronConfig?.mallWingIndex ?? -1;
+    const roofDiameter = Math.max(crownW, crownD);
+    if (mallWing) {
+      const crownCenterY = baseH + midH + crownH / 2;
+      const wallThickness = 0.5;
+      for (const sign of [-1, 1]) {
+        addTowerComponent(
+          crownW,
+          crownH,
+          wallThickness,
+          0,
+          crownCenterY,
+          sign * crownD / 2,
+          bldgGlassGeometries
+        );
+        addTowerComponent(
+          wallThickness,
+          crownH,
+          crownD,
+          sign * crownW / 2,
+          crownCenterY,
+          0,
+          bldgGlassGeometries
+        );
+      }
+    } else {
+      const crownGeo = style === 1
+        ? new THREE.CylinderGeometry(crownW * 0.30, crownW * 0.58, crownH, 8)
+        : new THREE.BoxGeometry(crownW, crownH, crownD);
+      if (style !== 1) crownGeo.rotateY(Math.PI / 4);
+      crownGeo.translate(x, baseH + midH + crownH / 2, z);
+      addBuildingComponent(crownGeo, bldgDarkGeometries);
+    }
 
     const roofY = baseH + midH + crownH;
-    for (const side of [-1, 1]) {
-      const unitX = side * Math.min(crownW * 0.22, 4.5);
-      addTowerComponent(2.4, 1.15, 1.8, unitX, roofY + 0.58, 0, bldgDarkGeometries);
-      addTowerComponent(2.55, 0.12, 1.95, unitX, roofY + 1.2, 0, stainlessGeometries);
+    if (!mallWing) {
+      for (const side of [-1, 1]) {
+        const unitX = side * Math.min(crownW * 0.22, 4.5);
+        addTowerComponent(2.4, 1.15, 1.8, unitX, roofY + 0.58, 0, bldgDarkGeometries);
+        addTowerComponent(2.55, 0.12, 1.95, unitX, roofY + 1.2, 0, stainlessGeometries);
+      }
     }
 
     if (jumbotronConfig) {
-      const neonRing = style === 1
-        ? new THREE.CylinderGeometry(crownW * 0.58, crownW * 0.58, 0.4, 8)
+      const neonRing = (mallWing ? mallRoofStyle === 1 || mallRoofStyle === 3 : style === 1)
+        ? new THREE.CylinderGeometry(roofDiameter * 0.58, roofDiameter * 0.58, 0.4, 8)
         : new THREE.BoxGeometry(crownW + 0.3, 0.4, crownD + 0.3);
-      if (style !== 1) neonRing.rotateY(Math.PI / 4);
+      if (mallRoofStyle === 0 || mallRoofStyle === 2 || (!mallWing && style !== 1)) {
+        neonRing.rotateY(Math.PI / 4);
+      }
       neonRing.translate(x, baseH + midH + crownH + 0.2, z);
       addBuildingComponent(neonRing, neonGeometries);
 
-      const spireH = 18.0;
-      const spireGeo = new THREE.CylinderGeometry(0.18, 0.6, spireH, 8);
-      spireGeo.translate(x, baseH + midH + crownH + spireH / 2, z);
-      addBuildingComponent(spireGeo, stainlessGeometries);
+      if (!mallWing) {
+        const spireH = 18.0;
+        const spireGeo = new THREE.CylinderGeometry(0.18, 0.6, spireH, 8);
+        spireGeo.translate(x, baseH + midH + crownH + spireH / 2, z);
+        addBuildingComponent(spireGeo, stainlessGeometries);
 
-      const beaconGeo = new THREE.SphereGeometry(0.55, 8, 8);
-      const beaconMesh = new THREE.Mesh(
-        beaconGeo,
-        new THREE.MeshBasicMaterial({ color: 0xff0044 })
-      );
-      beaconMesh.position.set(x, baseH + midH + crownH + spireH, z);
-      cityGroup.add(beaconMesh);
-      beaconLights.push(beaconMesh);
+        const beaconGeo = new THREE.SphereGeometry(0.55, 8, 8);
+        const beaconMesh = new THREE.Mesh(
+          beaconGeo,
+          new THREE.MeshBasicMaterial({ color: 0xff0044 })
+        );
+        beaconMesh.position.set(x, baseH + midH + crownH + spireH, z);
+        cityGroup.add(beaconMesh);
+        beaconLights.push(beaconMesh);
+      }
     }
 
     // JUMBOTRON MOUNTED ON BUILDING FACADE
     if (jumbotronConfig) {
       const { w: jbW, h: jbH, facingAngle, storyOffset, allSides = false } = jumbotronConfig;
-      const lowerNeonY = 4.3;
+      const lowerNeonY = mallWing ? MALL_LOWER_NEON_Y : 4.3;
       const upperNeonY = baseH - 0.65;
       const screenHeight = Math.min(jbH, upperNeonY - lowerNeonY - 0.3);
       const jbY = (lowerNeonY + upperNeonY) / 2;
@@ -4042,14 +5200,14 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       screenAngles.forEach((angle, sideIndex) => {
         const faceIndex = ((Math.round((angle - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4;
         const faceDepth = faceIndex % 2 === 0 ? baseD : baseW;
-        const screenWidth = Math.min(jbW, faceDepth - 0.8);
+        const screenWidth = mallWing ? faceDepth - 0.5 : Math.min(jbW, faceDepth - 0.8);
         const forwardDist = faceDepth / 2 + 0.22;
         const jbX = x + Math.sin(angle) * forwardDist;
         const jbZ = z + Math.cos(angle) * forwardDist;
         const jbHandle = createBuildingJumbotron(
           screenWidth,
           screenHeight,
-          [DEFAULT_BILLBOARD_STORY],
+          [],
           storyOffset + sideIndex
         );
 
@@ -4061,24 +5219,26 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         const frameGeo = new THREE.BoxGeometry(screenWidth + 0.5, screenHeight + 0.5, 0.25);
         frameGeo.rotateY(angle);
         frameGeo.translate(
-          jbX - Math.sin(angle) * 0.16,
+          jbX + Math.sin(angle) * 0.05,
           jbY,
-          jbZ - Math.cos(angle) * 0.16
+          jbZ + Math.cos(angle) * 0.05
         );
         addBuildingComponent(frameGeo, stainlessGeometries);
       });
 
-      const lobbyLight = new THREE.PointLight(0xffcf88, 5, 42, 2);
-      const lobbyAngle = screenAngles[0];
-      const lobbyFaceIndex = ((Math.round((lobbyAngle - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4;
-      const lobbyFaceDepth = lobbyFaceIndex % 2 === 0 ? baseD : baseW;
-      const lobbyDepth = lobbyFaceDepth / 2 - 2.0;
-      lobbyLight.position.set(
-        x + Math.sin(lobbyAngle) * lobbyDepth,
-        2.9,
-        z + Math.cos(lobbyAngle) * lobbyDepth
-      );
-      cityGroup.add(lobbyLight);
+      if (!mallWing) {
+        const lobbyLight = new THREE.PointLight(0xffcf88, 5, 42, 2);
+        const lobbyAngle = screenAngles[0];
+        const lobbyFaceIndex = ((Math.round((lobbyAngle - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4;
+        const lobbyFaceDepth = lobbyFaceIndex % 2 === 0 ? baseD : baseW;
+        const lobbyDepth = lobbyFaceDepth / 2 - 2.0;
+        lobbyLight.position.set(
+          x + Math.sin(lobbyAngle) * lobbyDepth,
+          2.9,
+          z + Math.cos(lobbyAngle) * lobbyDepth
+        );
+        cityGroup.add(lobbyLight);
+      }
     }
   };
 
@@ -4190,7 +5350,8 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     h: 16.0,
     facingAngle: (5 * Math.PI) / 4,
     storyOffset: 0,
-    allSides: true
+    allSides: true,
+    mallWingIndex: 0
   });
 
   buildSkyscraperTower(42, 42, 115.0, {
@@ -4198,7 +5359,8 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     h: 16.0,
     facingAngle: (7 * Math.PI) / 4,
     storyOffset: 1,
-    allSides: true
+    allSides: true,
+    mallWingIndex: 1
   });
 
   buildSkyscraperTower(-42, -42, 100.0, {
@@ -4206,7 +5368,8 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     h: 16.0,
     facingAngle: Math.PI / 4,
     storyOffset: 2,
-    allSides: true
+    allSides: true,
+    mallWingIndex: 3
   });
 
   buildSkyscraperTower(42, -42, 105.0, {
@@ -4214,7 +5377,153 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     h: 16.0,
     facingAngle: (3 * Math.PI) / 4,
     storyOffset: 3,
-    allSides: true
+    allSides: true,
+    mallWingIndex: 2
+  });
+
+  const mallBridgeWidth = MALL_BRIDGE_WIDTH;
+  const mallBridgeMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x9de8ef,
+    transparent: true,
+    opacity: 0.52,
+    roughness: 0.2,
+    metalness: 0.12,
+    clearcoat: 1,
+    clearcoatRoughness: 0.12
+  });
+  const mallBridgeGlass = new THREE.MeshPhysicalMaterial({
+    color: 0x8deaff,
+    transparent: true,
+    opacity: 0.28,
+    metalness: 0.12,
+    roughness: 0.2,
+    side: THREE.DoubleSide
+  });
+  const mallBridgeFrameMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8daab8,
+    metalness: 0.72,
+    roughness: 0.24
+  });
+  const mallBridgeRoofMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xb9f4f4,
+    transparent: true,
+    opacity: 0.22,
+    metalness: 0.08,
+    roughness: 0.16,
+    side: THREE.DoubleSide
+  });
+
+  const mallSidePosition = (wing: MallWing, side: MallSide) => {
+    const mallInset = MALL_FOOTPRINT_EXPANSION / 2 + MALL_STREET_SETBACK;
+    const center = uToWorld(
+      wing.u - Math.sign(wing.u) * mallInset,
+      wing.v - Math.sign(wing.v) * mallInset
+    );
+    const footprint = getTowerFootprint(wing.u, wing.v);
+    const baseW = footprint.baseW + MALL_FOOTPRINT_EXPANSION;
+    const baseD = footprint.baseD + MALL_FOOTPRINT_EXPANSION;
+    const localX = side.axis === 'x' ? side.sign * (baseW - 6.0) / 2 : 0;
+    const localZ = side.axis === 'z' ? side.sign * (baseD - 6.0) / 2 : 0;
+    return {
+      x: center.x + Math.cos(Math.PI / 4) * localX + Math.sin(Math.PI / 4) * localZ,
+      z: center.z - Math.sin(Math.PI / 4) * localX + Math.cos(Math.PI / 4) * localZ
+    };
+  };
+
+  MALL_WINGS.forEach((fromWing, index) => {
+    const toWing = MALL_WINGS[(index + 1) % MALL_WINGS.length];
+    const start = mallSidePosition(fromWing, fromWing.clockwiseSide);
+    const end = mallSidePosition(toWing, toWing.counterClockwiseSide);
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const length = Math.hypot(dx, dz);
+    const yaw = Math.atan2(dx, dz);
+    const middleX = (start.x + end.x) / 2;
+    const middleZ = (start.z + end.z) / 2;
+    const sideX = Math.cos(yaw);
+    const sideZ = -Math.sin(yaw);
+    const alongX = Math.sin(yaw);
+    const alongZ = Math.cos(yaw);
+
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(mallBridgeWidth, 0.36, length),
+      mallBridgeMaterial
+    );
+    deck.position.set(middleX, MALL_BRIDGE_HEIGHT - 0.18, middleZ);
+    deck.rotation.y = yaw;
+    deck.receiveShadow = true;
+    deck.castShadow = true;
+    cityGroup.add(deck);
+
+    const neonMaterial = new THREE.MeshBasicMaterial({ color: fromWing.accent, toneMapped: false });
+    for (const railSide of [-1, 1]) {
+      const offsetX = sideX * railSide * (mallBridgeWidth / 2 - 0.14);
+      const offsetZ = sideZ * railSide * (mallBridgeWidth / 2 - 0.14);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.18, length), mallBridgeGlass);
+      rail.position.set(middleX + offsetX, MALL_BRIDGE_HEIGHT + 0.59, middleZ + offsetZ);
+      rail.rotation.y = yaw;
+      rail.castShadow = true;
+      cityGroup.add(rail);
+
+      const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, length), neonMaterial);
+      handrail.position.set(middleX + offsetX, MALL_BRIDGE_HEIGHT + 1.2, middleZ + offsetZ);
+      handrail.rotation.y = yaw;
+      cityGroup.add(handrail);
+
+      const floorLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, length), neonMaterial);
+      floorLight.position.set(
+        middleX + sideX * railSide * (mallBridgeWidth / 2 - 0.32),
+        MALL_BRIDGE_HEIGHT + 0.025,
+        middleZ + sideZ * railSide * (mallBridgeWidth / 2 - 0.32)
+      );
+      floorLight.rotation.y = yaw;
+      cityGroup.add(floorLight);
+    }
+
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(mallBridgeWidth, 0.14, length),
+      mallBridgeRoofMaterial
+    );
+    roof.position.set(middleX, MALL_BRIDGE_HEIGHT + 2.08, middleZ);
+    roof.rotation.y = yaw;
+    cityGroup.add(roof);
+
+    for (let frameOffset = -length / 2 + 5; frameOffset < length / 2; frameOffset += 10) {
+      const frameX = middleX + alongX * frameOffset;
+      const frameZ = middleZ + alongZ * frameOffset;
+      for (const frameSide of [-1, 1]) {
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 2.0, 0.16),
+          mallBridgeFrameMaterial
+        );
+        frame.position.set(
+          frameX + sideX * frameSide * (mallBridgeWidth / 2 - 0.12),
+          MALL_BRIDGE_HEIGHT + 1.0,
+          frameZ + sideZ * frameSide * (mallBridgeWidth / 2 - 0.12)
+        );
+        frame.rotation.y = yaw;
+        frame.castShadow = true;
+        cityGroup.add(frame);
+      }
+
+      const crossBeam = new THREE.Mesh(
+        new THREE.BoxGeometry(mallBridgeWidth, 0.16, 0.16),
+        mallBridgeFrameMaterial
+      );
+      crossBeam.position.set(frameX, MALL_BRIDGE_HEIGHT + 2.0, frameZ);
+      crossBeam.rotation.y = yaw;
+      cityGroup.add(crossBeam);
+    }
+
+    walkableSurfaces.push({
+      x: middleX,
+      z: middleZ,
+      width: mallBridgeWidth - 0.8,
+      depth: length,
+      cornerRadius: 0,
+      rotationY: yaw,
+      height: MALL_BRIDGE_HEIGHT
+    });
   });
 
   // Outer District Skyscrapers & Mid-rises inside blocks
@@ -4671,99 +5980,167 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const intersectionCount = intersectionOffsets.length * intersectionOffsets.length - 1;
   const approachCount = intersectionCount * 4;
   const axisApproachCount = intersectionCount * 2;
-  const streetSignTexture = (label: string) => {
+  const maxTrafficMastSpan = AVENUE_HALF;
+  const trafficMastCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, -0.04, 1.5),
+    new THREE.Vector3(0, -0.2, 3.6),
+    new THREE.Vector3(0, -0.58, maxTrafficMastSpan)
+  ]);
+  const trafficMastGeometry = new THREE.TubeGeometry(trafficMastCurve, 20, 0.085, 8, false);
+  const streetLampCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0.48, 1.0),
+    new THREE.Vector3(0, 0.78, 2.2),
+    new THREE.Vector3(0, 0.78, 3.0)
+  ]);
+  const streetLampArmGeometry = new THREE.TubeGeometry(streetLampCurve, 16, 0.075, 8, false);
+  const streetLampLensMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffe6a3,
+    toneMapped: false
+  });
+  const createStreetSignMaterial = (label: string) => {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 112;
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Could not create an overhead street sign.');
-    context.fillStyle = '#075536';
+    if (!context) throw new Error('Could not create a traffic street sign.');
+    context.fillStyle = '#1475c8';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.strokeStyle = '#f4fff8';
-    context.lineWidth = 7;
-    context.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+    context.strokeStyle = '#f6fbff';
+    context.lineWidth = 8;
+    context.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     context.fillStyle = '#ffffff';
-    context.font = '700 62px Arial, sans-serif';
+    context.font = '700 58px Arial, sans-serif';
     context.fillText(label, canvas.width / 2, canvas.height / 2);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
+    return new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
   };
   const streetSignMaterials = {
-    uAxis: new THREE.MeshBasicMaterial({
-      map: streetSignTexture('CIVIC AVE'),
-      side: THREE.DoubleSide,
-      toneMapped: false
-    }),
-    vAxis: new THREE.MeshBasicMaterial({
-      map: streetSignTexture('FOUNDERS ST'),
-      side: THREE.DoubleSide,
-      toneMapped: false
-    })
+    uAxis: createStreetSignMaterial('CIVIC AVE'),
+    vAxis: createStreetSignMaterial('FOUNDERS ST')
   };
+  const pedestrianCanvas = document.createElement('canvas');
+  pedestrianCanvas.width = 128;
+  pedestrianCanvas.height = 80;
+  const pedestrianContext = pedestrianCanvas.getContext('2d');
+  if (!pedestrianContext) throw new Error('Could not create a pedestrian signal.');
+  pedestrianContext.fillStyle = '#071016';
+  pedestrianContext.fillRect(0, 0, pedestrianCanvas.width, pedestrianCanvas.height);
+  pedestrianContext.strokeStyle = '#ffe74e';
+  pedestrianContext.fillStyle = '#ffe74e';
+  pedestrianContext.lineWidth = 8;
+  pedestrianContext.lineCap = 'round';
+  pedestrianContext.beginPath();
+  pedestrianContext.arc(67, 16, 8, 0, Math.PI * 2);
+  pedestrianContext.fill();
+  pedestrianContext.beginPath();
+  pedestrianContext.moveTo(64, 28);
+  pedestrianContext.lineTo(53, 47);
+  pedestrianContext.lineTo(70, 50);
+  pedestrianContext.lineTo(82, 36);
+  pedestrianContext.moveTo(58, 42);
+  pedestrianContext.lineTo(43, 54);
+  pedestrianContext.lineTo(33, 70);
+  pedestrianContext.moveTo(68, 49);
+  pedestrianContext.lineTo(78, 61);
+  pedestrianContext.lineTo(91, 70);
+  pedestrianContext.stroke();
+  const pedestrianTexture = new THREE.CanvasTexture(pedestrianCanvas);
+  pedestrianTexture.colorSpace = THREE.SRGBColorSpace;
+  const pedestrianSignalMaterial = new THREE.MeshBasicMaterial({
+    map: pedestrianTexture,
+    toneMapped: false
+  });
   const signalPoleInstances = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.10, 0.16, 7.35, 10),
+    new THREE.CylinderGeometry(0.10, 0.16, 8.4, 10),
     poleMaterial,
     approachCount
   );
   const signalHeadInstances = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.60, 1.78, 0.46),
     bldgDarkFacadeMaterial,
-    approachCount * 2
+    approachCount * 3
   );
   const signalVisorInstances = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.42, 0.08, 0.22),
     bldgDarkFacadeMaterial,
-    approachCount * 6
+    approachCount * 9
   );
   const signalMastArmInstances = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.07, 0.09, 1, 10),
+    trafficMastGeometry,
     poleMaterial,
     approachCount
   );
   const signalHangerInstances = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.035, 0.035, 1, 8),
     poleMaterial,
-    approachCount * 2
+    approachCount
+  );
+  const streetLampArmInstances = new THREE.InstancedMesh(
+    streetLampArmGeometry,
+    poleMaterial,
+    approachCount
+  );
+  const streetLampHousingInstances = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.62, 0.12, 0.28),
+    bldgDarkFacadeMaterial,
+    approachCount
+  );
+  const streetLampLensInstances = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.4, 0.035, 0.18),
+    streetLampLensMaterial,
+    approachCount
   );
   const streetSignFrameInstances = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(3.6, 0.82, 0.18),
+    new THREE.BoxGeometry(2.45, 0.56, 0.12),
     bldgDarkFacadeMaterial,
     approachCount
   );
   const streetSignHangerInstances = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.035, 0.035, 1, 8),
+    new THREE.CylinderGeometry(0.025, 0.025, 1, 8),
     poleMaterial,
     approachCount
   );
   const streetSignPanelInstances = {
     uAxis: new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(3.36, 0.62),
+      new THREE.PlaneGeometry(2.25, 0.42),
       streetSignMaterials.uAxis,
-      axisApproachCount
+      axisApproachCount * 2
     ),
     vAxis: new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(3.36, 0.62),
+      new THREE.PlaneGeometry(2.25, 0.42),
       streetSignMaterials.vAxis,
-      axisApproachCount
+      axisApproachCount * 2
     )
   };
+  const pedestrianSignalInstances = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.72, 0.48, 0.24),
+    bldgDarkFacadeMaterial,
+    approachCount
+  );
+  const pedestrianIconInstances = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(0.60, 0.36),
+    pedestrianSignalMaterial,
+    approachCount * 2
+  );
   const signalLensGeometry = new THREE.SphereGeometry(0.17, 12, 8);
   const signalLensInstances: Record<
     'uAxis' | 'vAxis',
     [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh]
   > = {
     uAxis: [
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[0], axisApproachCount * 2),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[1], axisApproachCount * 2),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[2], axisApproachCount * 2)
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[0], axisApproachCount * 3),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[1], axisApproachCount * 3),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[2], axisApproachCount * 3)
     ],
     vAxis: [
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[0], axisApproachCount * 2),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[1], axisApproachCount * 2),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[2], axisApproachCount * 2)
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[0], axisApproachCount * 3),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[1], axisApproachCount * 3),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[2], axisApproachCount * 3)
     ]
   };
   const axisApproachIndices = { uAxis: 0, vAxis: 0 };
@@ -4784,99 +6161,160 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   ) => {
     const polePosition = uToWorld(intersectionU + offsetU, intersectionV + offsetV);
     signalRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
-    mastDirection.copy(signalRight).negate();
+    mastDirection.copy(signalRight);
     const acrossRoadOffset = axis === 'uAxis' ? offsetV : offsetU;
-    const acrossRoadDistance = Math.abs(acrossRoadOffset);
-    const mastSpan = Math.min(acrossRoadDistance + 1.5, 14);
+    const mastSpan = Math.min(Math.abs(acrossRoadOffset) - 0.8, maxTrafficMastSpan);
+    const approachDirection = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const poleWorldPosition = new THREE.Vector3(polePosition.x, 0, polePosition.z);
-    const mastCenter = poleWorldPosition.clone()
-      .addScaledVector(mastDirection, mastSpan / 2);
+    const axisIndex = axisApproachIndices[axis]++;
+    const otherAxis = axis === 'uAxis' ? 'vAxis' : 'uAxis';
 
-    signalTransform.position.set(polePosition.x, 3.675, polePosition.z);
+    signalTransform.position.set(polePosition.x, 4.2, polePosition.z);
     signalTransform.rotation.set(0, 0, 0);
     signalTransform.scale.set(1, 1, 1);
     signalTransform.updateMatrix();
     signalPoleInstances.setMatrixAt(signalIndex, signalTransform.matrix);
 
-    signalTransform.position.set(mastCenter.x, 7.35, mastCenter.z);
-    signalTransform.rotation.set(0, 0, 0);
-    signalTransform.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      mastDirection
-    );
-    signalTransform.scale.set(1, mastSpan, 1);
+    signalTransform.position.set(polePosition.x, 5.55, polePosition.z);
+    signalTransform.rotation.set(0, yaw + Math.PI / 2, 0);
+    signalTransform.scale.set(1, 1, mastSpan / maxTrafficMastSpan);
     signalTransform.updateMatrix();
     signalMastArmInstances.setMatrixAt(signalIndex, signalTransform.matrix);
 
-    const axisIndex = axisApproachIndices[axis]++;
-    const signalHeadDistance = Math.min(acrossRoadDistance - 0.8, mastSpan - 0.8);
-    const signalCenter = poleWorldPosition.clone()
-      .addScaledVector(mastDirection, signalHeadDistance);
-    const signPosition = signalCenter.clone().addScaledVector(signalRight, 2.8);
-    signalTransform.position.set(signPosition.x, 6.15, signPosition.z);
-    signalTransform.rotation.y = yaw;
+    const lampYaw = yaw + Math.PI / 2;
+    const lampDirection = new THREE.Vector3(Math.sin(lampYaw), 0, Math.cos(lampYaw));
+    signalTransform.position.set(polePosition.x, 7.35, polePosition.z);
+    signalTransform.rotation.set(0, lampYaw, 0);
+    signalTransform.scale.set(1, 1, 1);
+    signalTransform.updateMatrix();
+    streetLampArmInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+
+    const lampPosition = poleWorldPosition.clone().addScaledVector(lampDirection, 3);
+    lampPosition.y = 8.13;
+    signalTransform.position.copy(lampPosition);
+    signalTransform.rotation.set(0, lampYaw, 0);
+    signalTransform.scale.set(1, 1, 1);
+    signalTransform.updateMatrix();
+    streetLampHousingInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+    signalTransform.position.set(lampPosition.x, lampPosition.y - 0.08, lampPosition.z);
+    signalTransform.updateMatrix();
+    streetLampLensInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+
+    const signPosition = poleWorldPosition.clone()
+      .addScaledVector(mastDirection, mastSpan * 0.52);
+    signPosition.y = 4.98;
+    signalTransform.position.copy(signPosition);
+    signalTransform.rotation.set(0, yaw, 0);
     signalTransform.scale.set(1, 1, 1);
     signalTransform.updateMatrix();
     streetSignFrameInstances.setMatrixAt(signalIndex, signalTransform.matrix);
-
-    signalTransform.position.set(signPosition.x, 6.96, signPosition.z);
+    signalTransform.position.set(signPosition.x, 5.34, signPosition.z);
     signalTransform.rotation.set(0, 0, 0);
-    signalTransform.scale.set(1, 0.8, 1);
+    signalTransform.scale.set(1, 0.34, 1);
     signalTransform.updateMatrix();
     streetSignHangerInstances.setMatrixAt(signalIndex, signalTransform.matrix);
 
-    signalTransform.position.set(signPosition.x, 6.15, signPosition.z);
-    signalTransform.rotation.y = yaw;
+    const signNormal = approachDirection.clone().multiplyScalar(-0.07);
+    const signFront = signPosition.clone().add(signNormal);
+    signalTransform.position.copy(signFront);
+    signalTransform.rotation.set(0, yaw + Math.PI, 0);
     signalTransform.scale.set(1, 1, 1);
-    lensForward.set(0, 0, 0.11).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    signalTransform.position.x += lensForward.x;
-    signalTransform.position.z += lensForward.z;
     signalTransform.updateMatrix();
-    streetSignPanelInstances[axis].setMatrixAt(axisIndex, signalTransform.matrix);
+    streetSignPanelInstances[axis].setMatrixAt(axisIndex * 2, signalTransform.matrix);
+    const signBack = signPosition.clone().sub(signNormal);
+    signalTransform.position.copy(signBack);
+    signalTransform.rotation.set(0, yaw, 0);
+    signalTransform.updateMatrix();
+    streetSignPanelInstances[axis].setMatrixAt(axisIndex * 2 + 1, signalTransform.matrix);
 
-    [-0.38, 0.38].forEach((sideOffset, headIndex) => {
-      const headPosition = signalCenter.clone()
-        .addScaledVector(signalRight, sideOffset);
-      signalTransform.position.set(headPosition.x, 6.15, headPosition.z);
-      signalTransform.rotation.y = yaw;
+    const pedestrianPosition = poleWorldPosition.clone()
+      .addScaledVector(approachDirection, -0.18);
+    pedestrianPosition.y = 2.55;
+    signalTransform.position.copy(pedestrianPosition);
+    signalTransform.rotation.set(0, yaw + Math.PI, 0);
+    signalTransform.scale.set(1, 1, 1);
+    signalTransform.updateMatrix();
+    pedestrianSignalInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+    const pedestrianNormal = approachDirection.clone().multiplyScalar(-0.13);
+    signalTransform.position.copy(pedestrianPosition).add(pedestrianNormal);
+    signalTransform.rotation.set(0, yaw + Math.PI, 0);
+    signalTransform.updateMatrix();
+    pedestrianIconInstances.setMatrixAt(signalIndex * 2, signalTransform.matrix);
+    signalTransform.position.copy(pedestrianPosition).sub(pedestrianNormal);
+    signalTransform.rotation.set(0, yaw, 0);
+    signalTransform.updateMatrix();
+    pedestrianIconInstances.setMatrixAt(signalIndex * 2 + 1, signalTransform.matrix);
+
+    const mastHeadPosition = poleWorldPosition.clone()
+      .addScaledVector(mastDirection, mastSpan);
+    mastHeadPosition.y = 4.05;
+    signalTransform.position.set(mastHeadPosition.x, 5.08, mastHeadPosition.z);
+    signalTransform.rotation.set(0, 0, 0);
+    signalTransform.scale.set(1, 0.22, 1);
+    signalTransform.updateMatrix();
+    signalHangerInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+
+    const poleHeadPosition = poleWorldPosition.clone()
+      .addScaledVector(signalRight, 0.55)
+      .addScaledVector(approachDirection, 0.22);
+    poleHeadPosition.y = 3.65;
+    const crossHeadPosition = poleWorldPosition.clone()
+      .addScaledVector(signalRight, -0.55)
+      .addScaledVector(approachDirection, 0.22);
+    crossHeadPosition.y = 3.65;
+    const signalHeadConfigs = [
+      {
+        position: mastHeadPosition,
+        yaw: yaw + Math.PI,
+        lensAxis: axis,
+        lensSlot: axisIndex
+      },
+      {
+        position: poleHeadPosition,
+        yaw: yaw + Math.PI / 2,
+        lensAxis: otherAxis,
+        lensSlot: axisApproachCount + axisIndex
+      },
+      {
+        position: crossHeadPosition,
+        yaw: yaw - Math.PI / 2,
+        lensAxis: otherAxis,
+        lensSlot: axisApproachCount * 2 + axisIndex
+      }
+    ] as const;
+
+    signalHeadConfigs.forEach((head, headIndex) => {
+      signalTransform.position.copy(head.position);
+      signalTransform.rotation.set(0, head.yaw, 0);
       signalTransform.scale.set(1, 1, 1);
       signalTransform.updateMatrix();
-      signalHeadInstances.setMatrixAt(signalIndex * 2 + headIndex, signalTransform.matrix);
+      signalHeadInstances.setMatrixAt(signalIndex * 3 + headIndex, signalTransform.matrix);
 
-      signalTransform.position.set(headPosition.x, 7.21, headPosition.z);
-      signalTransform.rotation.set(0, 0, 0);
-      signalTransform.scale.set(1, 0.28, 1);
-      signalTransform.updateMatrix();
-      signalHangerInstances.setMatrixAt(signalIndex * 2 + headIndex, signalTransform.matrix);
-
-      lensForward.set(0, 0, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      lensForward.set(Math.sin(head.yaw), 0, Math.cos(head.yaw));
       [0.52, 0, -0.52].forEach((verticalOffset, lampIndex) => {
         signalTransform.position.set(
-          headPosition.x + lensForward.x * 1.2,
-          6.15 + verticalOffset + 0.2,
-          headPosition.z + lensForward.z * 1.2
+          head.position.x + lensForward.x * 0.28,
+          head.position.y + verticalOffset + 0.2,
+          head.position.z + lensForward.z * 0.28
         );
-        signalTransform.rotation.y = yaw;
+        signalTransform.rotation.set(0, head.yaw, 0);
         signalTransform.scale.set(1, 1, 1);
         signalTransform.updateMatrix();
         signalVisorInstances.setMatrixAt(
-          signalIndex * 6 + headIndex * 3 + lampIndex,
+          signalIndex * 9 + headIndex * 3 + lampIndex,
           signalTransform.matrix
         );
 
         signalTransform.position.set(
-          headPosition.x + lensForward.x,
-          6.15 + verticalOffset,
-          headPosition.z + lensForward.z
+          head.position.x + lensForward.x * 0.24,
+          head.position.y + verticalOffset,
+          head.position.z + lensForward.z * 0.24
         );
-        signalTransform.rotation.y = yaw;
+        signalTransform.rotation.set(0, head.yaw, 0);
         signalTransform.scale.set(1, 1, 1);
         signalTransform.updateMatrix();
         lensMatrix.copy(signalTransform.matrix);
-        signalLensInstances[axis][lampIndex].setMatrixAt(
-          axisIndex * 2 + headIndex,
-          lensMatrix
-        );
+        signalLensInstances[head.lensAxis][lampIndex].setMatrixAt(head.lensSlot, lensMatrix);
       });
     });
 
@@ -4888,33 +6326,36 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       if (u === 0 && v === 0) continue;
       const offsetU = u === 0 ? AVENUE_SIGNAL_POLE_OFFSET : GRID_SIGNAL_POLE_OFFSET;
       const offsetV = v === 0 ? AVENUE_SIGNAL_POLE_OFFSET : GRID_SIGNAL_POLE_OFFSET;
-      addTrafficSignal(u, v, 'uAxis', offsetU, offsetV, -Math.PI / 4);
-      addTrafficSignal(u, v, 'uAxis', -offsetU, -offsetV, (3 * Math.PI) / 4);
-      addTrafficSignal(u, v, 'vAxis', -offsetU, offsetV, -(3 * Math.PI) / 4);
-      addTrafficSignal(u, v, 'vAxis', offsetU, -offsetV, Math.PI / 4);
+      addTrafficSignal(u, v, 'uAxis', -offsetU, -offsetV, -Math.PI / 4);
+      addTrafficSignal(u, v, 'uAxis', offsetU, offsetV, (3 * Math.PI) / 4);
+      addTrafficSignal(u, v, 'vAxis', offsetU, -offsetV, -(3 * Math.PI) / 4);
+      addTrafficSignal(u, v, 'vAxis', -offsetU, offsetV, Math.PI / 4);
     }
   }
 
-  [
+  const trafficSignalInstances = [
     signalPoleInstances,
     signalMastArmInstances,
     signalHangerInstances,
     signalHeadInstances,
     signalVisorInstances,
+    streetLampArmInstances,
+    streetLampHousingInstances,
+    streetLampLensInstances,
     streetSignFrameInstances,
     streetSignHangerInstances,
+    pedestrianSignalInstances,
+    pedestrianIconInstances,
     ...signalLensInstances.uAxis,
-    ...signalLensInstances.vAxis
-  ].forEach(instances => {
+    ...signalLensInstances.vAxis,
+    ...Object.values(streetSignPanelInstances)
+  ];
+  trafficSignalInstances.forEach(instances => {
     instances.instanceMatrix.needsUpdate = true;
     instances.castShadow = true;
     instances.receiveShadow = true;
   });
-  Object.values(streetSignPanelInstances).forEach(instances => {
-    instances.instanceMatrix.needsUpdate = true;
-    instances.castShadow = false;
-    instances.receiveShadow = false;
-  });
+  cityGroup.add(...trafficSignalInstances);
 
   const yieldCanvas = document.createElement('canvas');
   yieldCanvas.width = 512;
@@ -5299,8 +6740,12 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   addMergedMesh(yellowPaintGeometries, yellowPaintMaterial, false, true);
   addMergedMesh(stainlessGeometries, stainlessSteelMaterial, true, true);
   addMergedMesh(bldgGlassGeometries, bldgGlassMaterial, true, true);
+  addMergedMesh(mallWindowGeometries, mallWindowMaterial, true, true);
+  addMergedMesh(mallWindowFrameGeometries, mallWindowFrameMaterial, true, true);
   addMergedMesh(bldgDarkGeometries, bldgCladdingMaterial, true, true);
   addMergedMesh(bldgConcreteGeometries, bldgConcreteMaterial, true, true);
+  addMergedMesh(mallBrickGeometries, mallBrickMaterial, true, true);
+  addMergedMesh(mallWallGeometries, mallWallMaterial, true, true);
   addMergedMesh(bldgBalconyPlantGeometries, bldgBalconyPlantMaterial, false, false);
   addMergedMesh(bldgStoreFloorGeometries, bldgStoreFloorMaterial, true, true);
   addMergedMesh(bldgStoreFixtureGeometries, bldgStoreFixtureMaterial, true, true);
@@ -5683,11 +7128,37 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     halfDepth: obstacle.halfDepth,
     rotationY: obstacle.rotationY
   })));
-  walkableSurfaces.push(...walkableSurfaces.map(surface => ({
+  const sourceWalkableSurfaceCount = walkableSurfaces.length;
+  const mirroredWalkableSurfaces = walkableSurfaces.map(surface => ({
     ...surface,
     x: bridge.axisX * mirrorDistance - surface.x,
-    z: bridge.axisZ * mirrorDistance - surface.z
-  })));
+    z: bridge.axisZ * mirrorDistance - surface.z,
+    rotationY: surface.rotationY + Math.PI
+  }));
+  walkableSurfaces.push(...mirroredWalkableSurfaces);
+  const mirroredMallElevators = mallElevators.map(elevator => {
+    const sourceSurfaceIndex = walkableSurfaces
+      .slice(0, sourceWalkableSurfaceCount)
+      .indexOf(elevator.surface);
+    const surface = mirroredWalkableSurfaces[sourceSurfaceIndex];
+    const car = mirroredCity.getObjectByName(elevator.car.name);
+    if (!surface || !(car instanceof THREE.Group)) {
+      throw new Error(`Could not create mirrored mall elevator ${elevator.car.name}.`);
+    }
+    return {
+      ...elevator,
+      x: bridge.axisX * mirrorDistance - elevator.x,
+      z: bridge.axisZ * mirrorDistance - elevator.z,
+      car,
+      currentStopIndex: elevator.currentStopIndex,
+      targetStopIndex: elevator.currentStopIndex,
+      pickupStopIndex: undefined,
+      rideDestinationIndex: undefined,
+      isCarryingPlayer: false,
+      surface
+    };
+  });
+  mallElevators.push(...mirroredMallElevators);
 
   const vehicleSpecs: Array<{
     label: string;
@@ -5932,6 +7403,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     vehicles,
     collisionObstacles,
     walkableSurfaces,
+    mallElevators,
     galleryArtworkGroup,
     galleryInterior: {
       x: galleryWorldPosition.x,
@@ -5973,6 +7445,31 @@ export function updateCityAnimation(
   environment: MidwestEnvironment = getMidwestEnvironment()
 ): void {
   const delta = Math.min(frameDelta, 0.05);
+  handles.mallElevators.forEach(elevator => {
+    const targetY = elevator.stops[elevator.targetStopIndex];
+    if (targetY === undefined) return;
+    const nextY = THREE.MathUtils.damp(elevator.car.position.y, targetY, 1.8, delta);
+    elevator.car.position.y = nextY;
+    elevator.surface.height = nextY;
+    if (elevator.isCarryingPlayer && playerPos) {
+      playerPos.set(elevator.x, nextY, elevator.z);
+    }
+
+    if (Math.abs(targetY - nextY) > 0.06) return;
+    elevator.car.position.y = targetY;
+    elevator.surface.height = targetY;
+    elevator.currentStopIndex = elevator.targetStopIndex;
+
+    if (elevator.pickupStopIndex !== undefined) {
+      elevator.targetStopIndex = elevator.rideDestinationIndex ?? elevator.targetStopIndex;
+      elevator.pickupStopIndex = undefined;
+      elevator.rideDestinationIndex = undefined;
+      elevator.isCarryingPlayer = true;
+      if (playerPos) playerPos.set(elevator.x, targetY, elevator.z);
+    } else {
+      elevator.isCarryingPlayer = false;
+    }
+  });
   const isNight = environment.daylight < 0.18;
   const lightsNeeded = isNight ||
     (environment.daylight < 0.42 && environment.cloudCover > 0.7);
@@ -5989,7 +7486,7 @@ export function updateCityAnimation(
     light.intensity = baseIntensity * treeLightFactor;
   });
   handles.buildingFacadeMaterial.emissiveIntensity =
-    0.18 + Math.pow(1 - environment.daylight, 1.4) * 2.8;
+    0.12 + Math.pow(1 - environment.daylight, 1.4) * 3.8;
   handles.buildingCladdingMaterial.emissiveIntensity =
     0.04 + (1 - environment.daylight) * 0.42 + environment.cloudCover * 0.08;
   if (handles.gatGroup) handles.gatGroup.visible = !environment.holidaySeason;

@@ -12,12 +12,16 @@ import {
   type FoyerCharacterInstance
 } from '../../lib/foyerCharacter';
 
+const DEFAULT_AVATAR_BACKDROP_URL = `${import.meta.env.BASE_URL}avatar-background.webm`;
+
 interface CharacterViewerProps {
   config: CharacterConfig;
   className?: string;
   animate?: boolean;
   scale?: number;
   withLocalBackdrop?: boolean;
+  backdropStorageKey?: string;
+  onLocalBackdropError?: (message: string) => void;
 }
 
 export function CharacterViewer({
@@ -25,7 +29,9 @@ export function CharacterViewer({
   className = '',
   animate = true,
   scale = 1,
-  withLocalBackdrop = false
+  withLocalBackdrop = false,
+  backdropStorageKey,
+  onLocalBackdropError
 }: CharacterViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -35,6 +41,8 @@ export function CharacterViewer({
   const animationFrameRef = useRef<number | null>(null);
   const characterInstanceRef = useRef<FoyerCharacterInstance | null>(null);
   const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
+  const [backdropMimeType, setBackdropMimeType] = useState<string | null>(null);
+  const [usingDefaultBackdrop, setUsingDefaultBackdrop] = useState(false);
   const standingBackdrop = withLocalBackdrop && Boolean(backdropUrl);
 
   useEffect(() => {
@@ -43,18 +51,23 @@ export function CharacterViewer({
     let active = true;
     let objectUrl: string | null = null;
     let loadVersion = 0;
-    const defaultBackdropUrl = `${import.meta.env.BASE_URL}avatar-background.mp4`;
     const loadBackdrop = async () => {
       const currentVersion = ++loadVersion;
       try {
-        const backdrop = await getLocalAvatarBackdrop();
+        const backdrop = await getLocalAvatarBackdrop(backdropStorageKey);
         if (!active || currentVersion !== loadVersion) return;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = backdrop ? URL.createObjectURL(backdrop) : null;
-        setBackdropUrl(objectUrl || defaultBackdropUrl);
+        setUsingDefaultBackdrop(!backdrop);
+        setBackdropMimeType(backdrop?.type || 'video/webm');
+        setBackdropUrl(objectUrl || DEFAULT_AVATAR_BACKDROP_URL);
       } catch (error) {
         console.error('[CharacterViewer] Could not load the local backdrop.', error);
-        if (active && currentVersion === loadVersion) setBackdropUrl(defaultBackdropUrl);
+        if (active && currentVersion === loadVersion) {
+          setUsingDefaultBackdrop(true);
+          setBackdropMimeType('video/webm');
+          setBackdropUrl(DEFAULT_AVATAR_BACKDROP_URL);
+        }
       }
     };
 
@@ -65,7 +78,7 @@ export function CharacterViewer({
       window.removeEventListener(AVATAR_BACKDROP_CHANGE_EVENT, loadBackdrop);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [withLocalBackdrop]);
+  }, [backdropStorageKey, withLocalBackdrop]);
 
   useEffect(() => {
     const backdropX = standingBackdrop ? backdropXPositionRef.current : 0;
@@ -290,18 +303,45 @@ export function CharacterViewer({
             className="absolute left-1/2 top-0 h-full max-w-full -translate-x-1/2 overflow-hidden"
             style={{ aspectRatio: '608 / 1080' }}
           >
-            <video
-              key={backdropUrl}
-              src={backdropUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="metadata"
-              className="absolute inset-0 h-full w-full object-cover"
-              style={{ objectPosition: 'center 55%', transform: 'scale(1.05)' }}
-              onError={event => console.error('[CharacterViewer] Avatar backdrop video failed to load.', event.currentTarget.error)}
-            />
+            {backdropMimeType === 'image/gif' ? (
+              <img
+                key={backdropUrl}
+                src={backdropUrl}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+                style={{ objectPosition: 'center 55%', transform: 'scale(1.05)' }}
+                onError={() => {
+                  console.error('[CharacterViewer] Avatar backdrop GIF failed to load.');
+                  setUsingDefaultBackdrop(true);
+                  setBackdropMimeType('video/webm');
+                  setBackdropUrl(DEFAULT_AVATAR_BACKDROP_URL);
+                  onLocalBackdropError?.('The saved GIF could not be displayed. Your file is still saved; using the built-in background.');
+                }}
+              />
+            ) : (
+              <video
+                key={backdropUrl}
+                src={backdropUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                preload="metadata"
+                className="absolute inset-0 h-full w-full object-cover"
+                style={{ objectPosition: 'center 55%', transform: 'scale(1.05)' }}
+                onError={event => {
+                  console.error('[CharacterViewer] Avatar backdrop video failed to load.', event.currentTarget.error);
+                  if (!usingDefaultBackdrop) {
+                    setUsingDefaultBackdrop(true);
+                    setBackdropMimeType('video/webm');
+                    setBackdropUrl(DEFAULT_AVATAR_BACKDROP_URL);
+                    onLocalBackdropError?.('The saved video could not be played. Your file is still saved; using the built-in background.');
+                    return;
+                  }
+                  onLocalBackdropError?.('The built-in background could not be played in this browser.');
+                }}
+              />
+            )}
           </div>
         </div>
       )}

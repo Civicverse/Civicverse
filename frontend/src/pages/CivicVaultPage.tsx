@@ -66,8 +66,22 @@ import {
   setFoyerFmSharingEnabled
 } from '../services/mediaService'
 import { fetchGalleryArtworks, GALLERY_FEED_ERROR_COPY, uploadGalleryArtwork, type GalleryArtwork } from '../services/gallery'
+import { getAvatarBackdropStorageKey } from '../lib/localAvatarBackdrop'
 
-const VAULT_DEFAULT_BACKGROUND_VIDEO_URL = 'https://mylivewallpapers.com/wp-content/uploads/Lifestyle/PREVIEW-Apartment-Night-Rain.mp4'
+const VAULT_DEFAULT_BACKGROUND_URL = `${import.meta.env.BASE_URL}images/apartment-night-rain.webm`
+const LEGACY_EMBED_CODE_KEY = 'civicverse:myspace:embed_code'
+const LEGACY_ABOUT_ME_KEY = 'civicverse:myspace:about_me'
+
+function readAccountPreference(key: string, legacyKey: string, isGuestMode: boolean): string {
+  const saved = localStorage.getItem(key)
+  if (saved !== null || isGuestMode) return saved || ''
+
+  const legacyValue = localStorage.getItem(legacyKey)
+  if (legacyValue === null) return ''
+  localStorage.setItem(key, legacyValue)
+  localStorage.removeItem(legacyKey)
+  return legacyValue
+}
 
 export interface UserSong {
   id: string
@@ -248,6 +262,10 @@ export default function CivicVaultPage() {
       bodyType: 'athletic' as const
     }
   }
+  const profileStorageScope = isGuestMode ? 'guest-preview' : (user.civicId || user.username)
+  const customEmbedStorageKey = `civicverse:myspace:embed_code:${encodeURIComponent(profileStorageScope)}`
+  const aboutMeStorageKey = `civicverse:myspace:about_me:${encodeURIComponent(profileStorageScope)}`
+  const avatarBackdropStorageKey = getAvatarBackdropStorageKey(isGuestMode ? 'guest' : (user.civicId || user.username))
 
   // PoP Dropdown state
   const [showPopDropdown, setShowPopDropdown] = useState(false)
@@ -268,14 +286,23 @@ export default function CivicVaultPage() {
   // Real PimpMyProfile Embed Code & About Me State
   // ---------------------------------------------------------------------------
   const [customEmbedCode, setCustomEmbedCode] = useState<string>(() => {
-    return localStorage.getItem('civicverse:myspace:embed_code') || ''
+    return readAccountPreference(customEmbedStorageKey, LEGACY_EMBED_CODE_KEY, isGuestMode)
   })
   const [embedCodeDraft, setEmbedCodeDraft] = useState(customEmbedCode)
-  const [aboutMe, setAboutMe] = useState(() => localStorage.getItem('civicverse:myspace:about_me') || '')
+  const [aboutMe, setAboutMe] = useState(() => readAccountPreference(aboutMeStorageKey, LEGACY_ABOUT_ME_KEY, isGuestMode))
   const [aboutMeDraft, setAboutMeDraft] = useState(aboutMe)
   const [isEditingAboutMe, setIsEditingAboutMe] = useState(false)
   const [aboutMeSaveStatus, setAboutMeSaveStatus] = useState<string>('')
   const visibleAboutMe = extractAboutMeText(aboutMe) || extractAboutMeText(customEmbedCode)
+
+  useEffect(() => {
+    const savedEmbedCode = readAccountPreference(customEmbedStorageKey, LEGACY_EMBED_CODE_KEY, isGuestMode)
+    const savedAboutMe = readAccountPreference(aboutMeStorageKey, LEGACY_ABOUT_ME_KEY, isGuestMode)
+    setCustomEmbedCode(savedEmbedCode)
+    setEmbedCodeDraft(savedEmbedCode)
+    setAboutMe(savedAboutMe)
+    setAboutMeDraft(savedAboutMe)
+  }, [aboutMeStorageKey, customEmbedStorageKey, isGuestMode])
 
   const storefrontStorageKey = `civicverse:vault:storefront:${isGuestMode ? 'preview' : (user.civicId || user.username)}`
   const defaultStorefrontBanner = `WELCOME TO ${user.username.toUpperCase()}'S VAULT`
@@ -993,7 +1020,7 @@ export default function CivicVaultPage() {
   const handleSaveEmbedCode = (code = embedCodeDraft) => {
     setCustomEmbedCode(code)
     setEmbedCodeDraft(code)
-    localStorage.setItem('civicverse:myspace:embed_code', code)
+    localStorage.setItem(customEmbedStorageKey, code)
     setAboutMeSaveStatus('Layout applied and saved.')
     setTimeout(() => setAboutMeSaveStatus(''), 4000)
   }
@@ -1379,41 +1406,31 @@ export default function CivicVaultPage() {
         @keyframes vault-sign-glitch { 0%,92%,100% { transform: none; text-shadow: 0 0 7px currentColor; } 93% { transform: translateX(2px); text-shadow: -2px 0 #fb7185, 2px 0 #67e8f9; } 95% { transform: translateX(-2px); text-shadow: 2px 0 #fb7185, -2px 0 #67e8f9; } }
       `}</style>
 
-      {/* Dynamic Theme Background: Custom Theme transforms the page, otherwise Background GIF shines through */}
-      {hasCustomTheme ? (
-        <>
-          {/* Custom Theme Background Layer: GIF is completely switched off */}
-          {customBgUrl && (
-            <div
-              className="fixed inset-0 z-0 pointer-events-none transition-all duration-700"
-              style={{
-                backgroundImage: `url("${customBgUrl}")`,
-                backgroundColor: customBgColor || '#0a0d14',
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-                backgroundRepeat: 'repeat',
-                backgroundAttachment: 'fixed'
-              }}
-            />
-          )}
-          {/* Subtle overlay so text remains legible over bright wallpapers */}
-          <div className="fixed inset-0 z-0 pointer-events-none bg-black/25 backdrop-blur-[0.5px]" />
-        </>
-      ) : (
-        <>
-          <video
-            className="fixed inset-0 z-0 h-full w-full pointer-events-none object-cover opacity-80 transition-opacity duration-700"
-            src={VAULT_DEFAULT_BACKGROUND_VIDEO_URL}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            aria-hidden="true"
-          />
-          <div className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-b from-[#070b14]/40 via-black/10 to-[#070b14]/50" />
-        </>
+      {/* The shared Apartment Night Rain wallpaper remains the base until a custom Vault background is set. */}
+      <video
+        className="fixed inset-0 z-0 h-full w-full pointer-events-none object-cover opacity-100 transition-opacity duration-700"
+        src={VAULT_DEFAULT_BACKGROUND_URL}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+      />
+      {hasCustomTheme && customBgUrl && (
+        <div
+          className="fixed inset-0 z-0 pointer-events-none transition-all duration-700"
+          style={{
+            backgroundImage: `url("${customBgUrl}")`,
+            backgroundColor: customBgColor || '#0a0d14',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'repeat',
+            backgroundAttachment: 'fixed'
+          }}
+        />
       )}
+      <div className={`fixed inset-0 z-0 pointer-events-none ${hasCustomTheme ? 'bg-black/20' : 'bg-gradient-to-b from-[#070b14]/15 via-transparent to-[#070b14]/20'}`} />
 
       {/* ========================================================================= */}
       {/* 1. BRUSHED STAINLESS STEEL CIVICVERSE HEADER & METAVERSE IDENTITY          */}
@@ -1752,6 +1769,7 @@ export default function CivicVaultPage() {
                   animate={true}
                   scale={1.9}
                   withLocalBackdrop
+                  backdropStorageKey={avatarBackdropStorageKey}
                 />
 
                 <div className="absolute bottom-2 right-2 bg-black/80 border border-purple-500/40 backdrop-blur-md px-2 py-0.5 rounded text-[9px] font-mono text-purple-300">
@@ -2353,7 +2371,7 @@ export default function CivicVaultPage() {
                       <button type="button" onClick={() => {
                         setEmbedCodeDraft('')
                         setCustomEmbedCode('')
-                        localStorage.removeItem('civicverse:myspace:embed_code')
+                        localStorage.removeItem(customEmbedStorageKey)
                         setAboutMeSaveStatus('Layout cleared.')
                       }} className="flex items-center gap-1 text-xs font-bold text-red-400 underline hover:text-red-300"><Trash2 className="h-3.5 w-3.5" /> Clear layout</button>
                       {aboutMeSaveStatus && <span className="text-xs font-bold text-emerald-400">{aboutMeSaveStatus}</span>}
@@ -2365,7 +2383,7 @@ export default function CivicVaultPage() {
                         const layoutCode = pastedLayout || embedCodeDraft
                         const cleanAboutMe = pastedLayout ? extractAboutMeText(pastedLayout) : extractAboutMeText(aboutMeDraft)
                         setAboutMe(cleanAboutMe)
-                        localStorage.setItem('civicverse:myspace:about_me', cleanAboutMe)
+                        localStorage.setItem(aboutMeStorageKey, cleanAboutMe)
                         handleSaveEmbedCode(layoutCode)
                         setIsEditingAboutMe(false)
                         setAboutMeSaveStatus('About Me and layout saved.')

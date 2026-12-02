@@ -49,6 +49,7 @@ import {
   updateCityGalleryArtworks,
   type BillboardStory
 } from './CivicCityModel';
+import { ArcadeCabinet, type ArcadeGameId } from './ArcadeCabinet';
 
 interface GodotFoyerProps {
   onExit?: () => void;
@@ -140,9 +141,23 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const [tipAmount, setTipAmount] = useState('5.0');
   const [tipSuccess, setTipSuccess] = useState('');
   const [selectedBillboardStory, setSelectedBillboardStory] = useState<BillboardStory | null>(null);
+  const [activeArcadeGame, setActiveArcadeGame] = useState<{ gameId: ArcadeGameId; title: string } | null>(null);
+  const activeArcadeGameRef = useRef(false);
   const activeSlotRef = useRef<number>(savedLoadout.weaponSlot);
   const updateWeaponSlotRef = useRef<((slot: number) => void) | null>(null);
   const cameraModeRef = useRef<'3RD' | '1ST'>(savedLoadout.cameraMode);
+  const openArcadeGame = (gameId: string, title: string) => {
+    if (gameId !== 'snake' && gameId !== 'pong') {
+      console.error(`[GodotFoyer] Unsupported arcade game "${gameId}".`);
+      return;
+    }
+    activeArcadeGameRef.current = true;
+    setActiveArcadeGame({ gameId, title });
+  };
+  const closeArcadeGame = () => {
+    activeArcadeGameRef.current = false;
+    setActiveArcadeGame(null);
+  };
   const requestWeaponSlotChange = (slot: number) => {
     const updateWeaponSlot = updateWeaponSlotRef.current;
     if (!updateWeaponSlot) {
@@ -419,99 +434,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     };
     window.addEventListener('civicverse:graphics-quality-change', onGraphicsQualityChange);
     const refreshCivicWatchMedia = async () => {
-      const endpoints = ['/api/social/explore?limit=50', '/api/civicwatch/media?limit=20'];
-      const responses = await Promise.allSettled(endpoints.map(endpoint => fetch(endpoint)));
-      const stories: BillboardStory[] = [];
-      const colors = ['#00f3ff', '#ff4fd8', '#8bff6b', '#ffd166'];
-
-      for (let endpointIndex = 0; endpointIndex < responses.length; endpointIndex += 1) {
-        const result = responses[endpointIndex];
-        if (result.status === 'rejected') {
-          console.warn(`[CivicWatch] Could not load ${endpoints[endpointIndex]}.`, result.reason);
-          continue;
-        }
-        if (!result.value.ok) {
-          console.warn(`[CivicWatch] ${endpoints[endpointIndex]} returned HTTP ${result.value.status}.`);
-          continue;
-        }
-
-        try {
-          const payload: unknown = await result.value.json();
-          if (!payload || typeof payload !== 'object') continue;
-          const data = payload as Record<string, unknown>;
-          const entries = endpointIndex === 0 ? data.posts : data.items;
-          if (!Array.isArray(entries)) continue;
-
-          entries.forEach((entry: unknown, entryIndex: number) => {
-            if (!entry || typeof entry !== 'object') return;
-            const item = entry as Record<string, unknown>;
-            const id = typeof item.id === 'string' || typeof item.id === 'number' ? String(item.id) : `${endpointIndex}-${entryIndex}`;
-            const title = typeof item.content === 'string'
-              ? item.content
-              : typeof item.title === 'string'
-                ? item.title
-                : typeof item.description === 'string'
-                  ? item.description
-                  : 'CivicWatch community report';
-            const author = typeof item.authorName === 'string' ? item.authorName : 'Civicverse contributor';
-            const authorId = typeof item.authorId === 'string' ? item.authorId : undefined;
-            const profileUrl = authorId ? `/profile/${encodeURIComponent(authorId)}` : undefined;
-            const color = colors[(stories.length + entryIndex) % colors.length];
-
-            if (endpointIndex === 0) {
-              const media = item.media && typeof item.media === 'object'
-                ? item.media as Record<string, unknown>
-                : undefined;
-              const mimeType = typeof media?.mimeType === 'string' ? media.mimeType : '';
-              const url = typeof media?.url === 'string'
-                ? media.url
-                : typeof media?.dataUrl === 'string'
-                  ? media.dataUrl
-                  : undefined;
-              if (!url || !/^(video|image)\//.test(mimeType)) return;
-              const isVideo = mimeType.startsWith('video/');
-              stories.push({
-                id: `post-${id}`,
-                title,
-                author,
-                authorId,
-                category: isVideo ? 'VIDEO REPORT' : 'PHOTO REPORT',
-                tag: 'COMMUNITY',
-                color,
-                sourceUrl: profileUrl || '/civicwatch',
-                profileUrl,
-                imageUrl: !isVideo ? url : undefined,
-                videoUrl: isVideo ? url : undefined,
-                mimeType
-              });
-              return;
-            }
-
-            if (typeof item.image === 'string') {
-              stories.push({
-                id: `watch-${id}`,
-                title,
-                author,
-                authorId,
-                category: 'FIELD REPORT',
-                tag: 'CIVICWATCH',
-                color,
-                sourceUrl: profileUrl || '/civicwatch',
-                profileUrl,
-                imageUrl: item.image,
-                mimeType: 'image/jpeg'
-              });
-            }
-          });
-        } catch (error) {
-          console.warn(`[CivicWatch] Could not parse ${endpoints[endpointIndex]}.`, error);
-        }
-      }
-
-      // Inject Citizen Billboard Broadcasts from the Vault
+      let stories: BillboardStory[] = [];
       try {
         const citizenVideos = (await getRestoredUserBroadcastVideos()).filter(v => v.shareToBillboards && v.url);
-        const citizenStories: BillboardStory[] = citizenVideos.map(v => ({
+        stories = citizenVideos.map(v => ({
           id: `citizen-billboard-${v.id}`,
           title: v.title || 'Citizen Broadcast',
           author: v.creatorUsername || 'Citizen Creator',
@@ -524,9 +450,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           videoUrl: v.url,
           mimeType: 'video/mp4'
         }));
-        stories.unshift(...citizenStories);
       } catch (err) {
-        console.warn('[GodotFoyer] Could not load citizen billboard videos:', err);
+        console.error('[GodotFoyer] Could not load user billboard videos.', err);
       }
 
       if (!sceneDisposed) updateCityBillboardStories(cityAnimationHandles, stories);
@@ -810,7 +735,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         ? bridge.heightAt(distance)
         : roadSurfaceHeight;
     };
-    const getGroundHeight = (x: number, z: number) => {
+    const getGroundHeight = (x: number, z: number, referenceHeight = playerGroup.position.y) => {
       let groundHeight = getRoadHeight(x, z);
       let rampHeight: number | undefined;
       for (const surface of cityAnimationHandles.walkableSurfaces) {
@@ -853,10 +778,13 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           (!surface.innerWidth || !surface.innerDepth || !surface.innerCornerRadius ||
             !containsRoundedRect(surface.innerWidth, surface.innerDepth, surface.innerCornerRadius))
         ) {
-          if (surface.slopeRise !== undefined) {
-            rampHeight = surface.height + (localZ / surface.depth) * surface.slopeRise;
-          } else {
-            groundHeight = Math.max(groundHeight, surface.height);
+          const surfaceHeight = surface.slopeRise !== undefined
+            ? surface.height + (localZ / surface.depth) * surface.slopeRise
+            : surface.height;
+          if (surfaceHeight <= referenceHeight + 0.75 && surface.slopeRise !== undefined) {
+            rampHeight = Math.max(rampHeight ?? -Infinity, surfaceHeight);
+          } else if (surfaceHeight <= referenceHeight + 0.75) {
+            groundHeight = Math.max(groundHeight, surfaceHeight);
           }
         }
       }
@@ -932,6 +860,14 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       }
       return undefined;
     };
+    const activateArcadeCabinet = (cabinet: { gameId: ArcadeGameId; title: string }) => {
+      if (document.pointerLockElement) document.exitPointerLock();
+      Object.keys(keys).forEach(key => { keys[key] = false; });
+      velocity.set(0, 0, 0);
+      touchInputRef.current.moveX = 0;
+      touchInputRef.current.moveY = 0;
+      openArcadeGame(cabinet.gameId, cabinet.title);
+    };
     const safeSpawn = findNearestWalkablePosition(playerGroup.position.x, playerGroup.position.z);
     if (safeSpawn) {
       if (safeSpawn.x !== playerGroup.position.x || safeSpawn.z !== playerGroup.position.z) {
@@ -942,18 +878,38 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       console.error('[GodotFoyer] No walkable pedestrian spawn was found near the lobby entrance.');
     }
 
+    let isMouseLookDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
     const onMouseMove = (e: MouseEvent) => {
-      if (document.pointerLockElement === canvasElement) {
-        // Horizontal look: use natural movement (positive movementX -> look right)
-        yaw -= e.movementX * 0.0022;
+      if (document.pointerLockElement === canvasElement || isMouseLookDragging) {
+        const movementX = document.pointerLockElement === canvasElement
+          ? e.movementX
+          : e.movementX || e.clientX - lastMouseX;
+        const movementY = document.pointerLockElement === canvasElement
+          ? e.movementY
+          : e.movementY || e.clientY - lastMouseY;
+        yaw -= movementX * 0.0022;
         const pitchDirection = cameraModeRef.current === '3RD' ? 1 : -1;
-        pitch += e.movementY * 0.0022 * pitchDirection;
+        pitch += movementY * 0.0022 * pitchDirection;
         // Clamp pitch to avoid flipping
         pitch = Math.max(-1.48, Math.min(1.48, pitch));
       }
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (activeArcadeGameRef.current) {
+        e.preventDefault();
+        if (e.code === 'Escape') {
+          e.stopPropagation();
+          closeArcadeGame();
+          canvasElement.focus({ preventScroll: true });
+        }
+        return;
+      }
+
       // If typing in chat or any form input, do not trigger game controls
       const activeEl = document.activeElement as HTMLElement | null;
       if (
@@ -1010,6 +966,45 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           return;
         }
 
+        const nearbyMallElevator = cityAnimationHandles.mallElevators.find(elevator =>
+          Math.hypot(
+            playerGroup.position.x - elevator.x,
+            playerGroup.position.z - elevator.z
+          ) < 4
+        );
+        if (nearbyMallElevator) {
+          const playerStopIndex = nearbyMallElevator.stops.reduce(
+            (closestIndex, stop, index, stops) =>
+              Math.abs(stop - playerGroup.position.y) < Math.abs(stops[closestIndex] - playerGroup.position.y)
+                ? index
+                : closestIndex,
+            0
+          );
+          const playerStopY = nearbyMallElevator.stops[playerStopIndex];
+          const carIsMoving = Math.abs(
+            nearbyMallElevator.stops[nearbyMallElevator.targetStopIndex] -
+            nearbyMallElevator.car.position.y
+          ) > 0.12;
+          if (!carIsMoving && Math.abs(playerStopY - playerGroup.position.y) <= 2.5) {
+            const nextStopIndex = (playerStopIndex + 1) % nearbyMallElevator.stops.length;
+            const carIsAtPlayer = Math.abs(nearbyMallElevator.car.position.y - playerStopY) <= 0.12;
+            if (carIsAtPlayer) {
+              nearbyMallElevator.targetStopIndex = nextStopIndex;
+              nearbyMallElevator.isCarryingPlayer = true;
+              playerGroup.position.set(
+                nearbyMallElevator.x,
+                nearbyMallElevator.car.position.y,
+                nearbyMallElevator.z
+              );
+            } else {
+              nearbyMallElevator.pickupStopIndex = playerStopIndex;
+              nearbyMallElevator.rideDestinationIndex = nextStopIndex;
+              nearbyMallElevator.targetStopIndex = playerStopIndex;
+            }
+          }
+          return;
+        }
+
         const nearbyVehicle = cityAnimationHandles.vehicles.find(vehicle =>
           Math.hypot(
             playerGroup.position.x - vehicle.group.position.x,
@@ -1038,6 +1033,12 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         ) {
           if (document.pointerLockElement) document.exitPointerLock();
           window.dispatchEvent(new Event('civicverse:open-gallery-channel'));
+          return;
+        }
+
+        const arcadeCabinet = findArcadeCabinet(new THREE.Vector2(0, 0));
+        if (arcadeCabinet) {
+          activateArcadeCabinet(arcadeCabinet);
           return;
         }
 
@@ -1367,6 +1368,26 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       }
       return undefined;
     };
+    const findArcadeCabinet = (pointer: THREE.Vector2) => {
+      playerRaycaster.setFromCamera(pointer, camera);
+      const hits = playerRaycaster.intersectObjects(scene.children.filter(object => object !== playerGroup), true);
+      for (const hit of hits) {
+        let target: THREE.Object3D | null = hit.object;
+        while (target) {
+          const gameId = target.userData.arcadeGameId;
+          if (gameId === 'snake' || gameId === 'pong') {
+            return {
+              gameId,
+              title: typeof target.userData.arcadeGameTitle === 'string'
+                ? target.userData.arcadeGameTitle
+                : gameId === 'snake' ? 'Neon Snake' : 'Twin-Paddle Pong'
+            };
+          }
+          target = target.parent;
+        }
+      }
+      return undefined;
+    };
     const findGalleryPortal = (pointer: THREE.Vector2) => {
       playerRaycaster.setFromCamera(pointer, camera);
       const hits = playerRaycaster.intersectObjects(scene.children.filter(object => object !== playerGroup), true);
@@ -1418,6 +1439,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     };
     const onCanvasMouseDown = (e: MouseEvent) => {
       canvasElement.focus({ preventScroll: true });
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
       const bounds = canvasElement.getBoundingClientRect();
       const aimPointer = document.pointerLockElement === canvasElement
         ? new THREE.Vector2(0, 0)
@@ -1426,6 +1449,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         if (findGalleryPortal(aimPointer)) {
           if (document.pointerLockElement) document.exitPointerLock();
           window.dispatchEvent(new Event('civicverse:open-gallery-channel'));
+          return;
+        }
+        const arcadeCabinet = findArcadeCabinet(aimPointer);
+        if (arcadeCabinet) {
+          activateArcadeCabinet(arcadeCabinet);
           return;
         }
         const billboardStory = findBillboardStory(aimPointer);
@@ -1450,6 +1478,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         }
       }
 
+      if (e.button === 0) isMouseLookDragging = true;
+
       // Only engage pointer lock if clicking directly on the 3D WebGL Canvas
       if (document.pointerLockElement !== canvasElement) {
         try {
@@ -1473,6 +1503,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     };
 
     const onWindowMouseUp = (e: MouseEvent) => {
+      if (e.button === 0) isMouseLookDragging = false;
       if (e.button === 2) {
         isRightMouseDown = false;
       }
@@ -1484,6 +1515,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     };
 
     const onWindowBlur = () => {
+      isMouseLookDragging = false;
       isRightMouseDown = false;
       Object.keys(keys).forEach(k => { keys[k] = false; });
       touchInputRef.current = {
@@ -1788,7 +1820,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         const reversePressed = moveY > 0.15;
         let isMoving = moveDir.length() > 0;
 
-        if (activeVehicle) {
+        const ridingMallElevator = cityAnimationHandles.mallElevators.some(elevator => elevator.isCarryingPlayer);
+        if (ridingMallElevator) {
+          velocity.set(0, 0, 0);
+          isMoving = false;
+        } else if (activeVehicle) {
           const steering = -moveX;
           const handbrake = keys['Space'] || touchInput.braking || isGamepadButtonDown(1);
           const boosting = keys['ShiftLeft'] || keys['ShiftRight'] || touchInput.sprinting || isGamepadButtonDown(10);
@@ -2401,7 +2437,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         </div>
       )}
 
-      {isTouchDevice && touchControlsEnabled && !selectedBillboardStory && !showTipModal && !sceneErrorMessage && (
+      {isTouchDevice && touchControlsEnabled && !selectedBillboardStory && !activeArcadeGame && !showTipModal && !sceneErrorMessage && (
         <div className="absolute inset-0 z-[60] pointer-events-none">
           <div className="landscape:hidden absolute left-1/2 top-16 -translate-x-1/2 rounded-full border border-cyan-200/30 bg-slate-950/75 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-100 shadow-lg">
             Rotate to landscape for best play
@@ -2545,6 +2581,16 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             </button>
           </div>
         </div>
+      )}
+
+      {activeArcadeGame && (
+        <ArcadeCabinet
+          gameId={activeArcadeGame.gameId}
+          onClose={() => {
+            closeArcadeGame();
+            canvasRef.current?.focus({ preventScroll: true });
+          }}
+        />
       )}
 
       {selectedBillboardStory && (

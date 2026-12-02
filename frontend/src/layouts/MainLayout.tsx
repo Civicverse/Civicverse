@@ -19,10 +19,11 @@ const primaryLinks: { label: string; path: string }[] = [
 export function MainLayout({ children }: MainLayoutProps) {
   const location = useLocation();
   const isVaultPage = location.pathname === '/' || location.pathname === '/vault';
+  const isFoyerPage = location.pathname === '/foyer';
 
   return (
     <div className="min-h-screen bg-gradient-dark text-white">
-      {!isVaultPage && (
+      {!isVaultPage && !isFoyerPage && (
         <header className="cv-site-header">
           <div className="cv-site-header__top">
             <NavLink to="/vault" className="cv-site-header__brand" aria-label="Civicverse home">
