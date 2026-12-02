@@ -379,15 +379,15 @@ export const CivicNewsFeed: React.FC<{ embedded?: boolean; scrollSpeed?: number 
       {/* ==================================================================== */}
       {/* 2. NAVIGATION TABS (FOLLOWING | TRENDING | CIVIC NEWS)               */}
       {/* ==================================================================== */}
-      <div className="flex items-center justify-between px-2 py-1 border-b border-cyan-900/50 bg-[#07111b]/75 shrink-0 text-xs font-bold">
-        <div className="flex items-center gap-2">
+      <div className={`flex items-center ${embedded ? 'justify-center' : 'justify-between'} px-2 py-1 border-b border-cyan-900/50 bg-[#07111b]/75 shrink-0 text-xs font-bold`}>
+        <div className="flex min-w-0 items-center justify-center gap-2 sm:gap-4">
           {(['Following', 'Trending', 'Civic News'] as const).map((tab) => {
             const isActive = activeTab === tab;
             return (
               <button
                 key={tab}
                 onClick={(e) => { e.stopPropagation(); setActiveTab(tab); }}
-                className={`relative py-1 transition-all flex items-center gap-1.5 ${
+                className={`relative shrink-0 whitespace-nowrap py-1 transition-all flex items-center gap-1.5 ${
                   isActive ? 'text-white font-extrabold' : 'text-gray-400 hover:text-gray-200'
                 }`}
               >

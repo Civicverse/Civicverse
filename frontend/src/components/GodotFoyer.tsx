@@ -36,7 +36,6 @@ import {
   getKeyboardMoveStick,
   normalizeGamepadStick,
   readConnectedGamepads,
-  selectActiveGamepad,
   getTouchControlsEnabled,
   isPhoneOrTabletWithTouch,
   TOUCH_CONTROLS_CHANGE_EVENT
@@ -89,11 +88,6 @@ function readLobbyLoadout(storageKey: string): LobbyLoadout {
   }
 }
 
-function getConnectedGamepadName(): string {
-  const gamepads = readConnectedGamepads();
-  return gamepads ? selectActiveGamepad(gamepads)?.id || '' : '';
-}
-
 const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const user = useGameStore(state => state.user);
   const loadoutStorageKey = `civicverse:lobby-loadout:v1:${user?.civicId || user?.username || 'guest'}`;
@@ -112,12 +106,8 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
   const [isAimingHud, setIsAimingHud] = useState(false);
   const [activeWeaponSlot, setActiveWeaponSlot] = useState(savedLoadout.weaponSlot);
   const [isScopedWeapon, setIsScopedWeapon] = useState(savedLoadout.weaponSlot === 4 || savedLoadout.weaponSlot === 8);
-  const [gamepadName, setGamepadName] = useState(getConnectedGamepadName);
   const [isTouchDevice] = useState(isPhoneOrTabletWithTouch);
   const [touchControlsEnabled, setTouchControlsEnabled] = useState(getTouchControlsEnabled);
-  const [performanceFps, setPerformanceFps] = useState(0);
-  const [renderScale, setRenderScale] = useState(1);
-  const [environmentDisplay, setEnvironmentDisplay] = useState<MidwestEnvironment>(() => getMidwestEnvironment());
   const [aaMode, setAaMode] = useState<'off' | 'smaa'>(() => GRAPHICS_PRESETS[getGraphicsQuality()].antiAliasing ? 'smaa' : 'off');
   const [pixelCap, setPixelCap] = useState<number>(() => GRAPHICS_PRESETS[getGraphicsQuality()].maxPixelRatio);
   const pixelCapRef = useRef(pixelCap);
@@ -143,17 +133,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     return () => window.removeEventListener(TOUCH_CONTROLS_CHANGE_EVENT, syncTouchControlsSetting);
   }, []);
 
-  useEffect(() => {
-    const syncGamepad = () => setGamepadName(getConnectedGamepadName());
-    window.addEventListener('gamepadconnected', syncGamepad);
-    window.addEventListener('gamepaddisconnected', syncGamepad);
-    const timer = window.setInterval(syncGamepad, 1000);
-    return () => {
-      window.removeEventListener('gamepadconnected', syncGamepad);
-      window.removeEventListener('gamepaddisconnected', syncGamepad);
-      window.clearInterval(timer);
-    };
-  }, []);
   const [touchStickOffset, setTouchStickOffset] = useState({ x: 0, y: 0 });
 
   // Multiplayer state (20 per Lobby Instance)
@@ -265,14 +244,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       renderScaleRef.current = pr;
       if (rendererRef.current) {
         rendererRef.current.setPixelRatio(pr);
-        rendererRef.current.setSize(containerRef.current!.clientWidth, containerRef.current!.clientHeight);
       }
       if (composerRef.current) {
         composerRef.current.setPixelRatio(pr);
-        composerRef.current.setSize(containerRef.current!.clientWidth, containerRef.current!.clientHeight);
-      }
-      if (smaaRef.current) {
-        smaaRef.current.setSize(containerRef.current!.clientWidth * pr, containerRef.current!.clientHeight * pr);
       }
     } catch (e) {}
   };
@@ -310,7 +284,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       70, 
       containerRef.current.clientWidth / containerRef.current.clientHeight, 
       0.2, 
-      60000
+      5000
     );
 
     // Renderer setup with high tone mapping exposure for bright visuals
@@ -615,6 +589,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     // Floating nametag above local player
     const localNametag = createPlayerNametag(user?.username ? `${user.username} (You)` : 'Citizen (You)', '#00f3ff');
+    localNametag.visible = false;
     playerGroup.add(localNametag);
 
     scene.add(playerGroup);
@@ -822,7 +797,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     let vehicleSpeed = 0;
     let lastVehicleImpactAt = -Infinity;
     const roadSurfaceHeight = 0.08;
-    const getGroundHeight = (x: number, z: number) => {
+    const getRoadHeight = (x: number, z: number) => {
       const { bridge, galleryInterior } = cityAnimationHandles;
       if (
         Math.abs(x - galleryInterior.x) <= galleryInterior.halfWidth &&
@@ -834,6 +809,60 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         Math.abs(lateral) <= bridge.halfWidth - 1
         ? bridge.heightAt(distance)
         : roadSurfaceHeight;
+    };
+    const getGroundHeight = (x: number, z: number) => {
+      let groundHeight = getRoadHeight(x, z);
+      let rampHeight: number | undefined;
+      for (const surface of cityAnimationHandles.walkableSurfaces) {
+        const dx = x - surface.x;
+        const dz = z - surface.z;
+        const cosine = Math.cos(surface.rotationY);
+        const sine = Math.sin(surface.rotationY);
+        const localX = cosine * dx - sine * dz;
+        const localZ = sine * dx + cosine * dz;
+        const containsRoundedRect = (width: number, depth: number, radius: number) => {
+          const halfWidth = width / 2;
+          const halfDepth = depth / 2;
+          const absX = Math.abs(localX);
+          const absZ = Math.abs(localZ);
+          if (absX > halfWidth || absZ > halfDepth) return false;
+          const cornerX = halfWidth - radius;
+          const cornerZ = halfDepth - radius;
+          return Math.hypot(Math.max(absX - cornerX, 0), Math.max(absZ - cornerZ, 0)) <= radius;
+        };
+        const containsBoundary = (boundary: Array<{ x: number; z: number }>) => {
+          let inside = false;
+          for (let index = 0, previous = boundary.length - 1; index < boundary.length; previous = index, index += 1) {
+            const currentPoint = boundary[index];
+            const previousPoint = boundary[previous];
+            const crosses = (currentPoint.z > localZ) !== (previousPoint.z > localZ);
+            if (
+              crosses &&
+              localX < ((previousPoint.x - currentPoint.x) * (localZ - currentPoint.z)) /
+                (previousPoint.z - currentPoint.z) + currentPoint.x
+            ) {
+              inside = !inside;
+            }
+          }
+          return inside;
+        };
+        if (
+          (surface.boundary
+            ? containsBoundary(surface.boundary)
+            : containsRoundedRect(surface.width, surface.depth, surface.cornerRadius)) &&
+          (!surface.innerWidth || !surface.innerDepth || !surface.innerCornerRadius ||
+            !containsRoundedRect(surface.innerWidth, surface.innerDepth, surface.innerCornerRadius))
+        ) {
+          if (surface.slopeRise !== undefined) {
+            rampHeight = surface.height + (localZ / surface.depth) * surface.slopeRise;
+          } else {
+            groundHeight = Math.max(groundHeight, surface.height);
+          }
+        }
+      }
+      return rampHeight === undefined
+        ? groundHeight
+        : Math.max(getRoadHeight(x, z), rampHeight);
     };
     const intersectsRotatedRect = (
       x: number,
@@ -1049,7 +1078,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
     const onCanvasPointerDown = () => {
       canvasElement.focus({ preventScroll: true });
-      setGamepadName(getConnectedGamepadName());
       readConnectedGamepads();
     };
 
@@ -1528,14 +1556,14 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
     let activeQuality = initialQuality;
     let activeEnvironment = getMidwestEnvironment();
     let lastEnvironmentUpdate = Number.NEGATIVE_INFINITY;
-    const nightSkyColor = new THREE.Color(0x07111f);
+    const nightSkyColor = new THREE.Color(0x111a2b);
     const daySkyColor = new THREE.Color(0x91bbd8);
     const twilightSkyColor = new THREE.Color(0xe2b58b);
     const overcastSkyColor = new THREE.Color(0x727d89);
-    const nightLightColor = new THREE.Color(0x8eaedc);
+    const nightLightColor = new THREE.Color(0xa9c8e8);
     const dayLightColor = new THREE.Color(0xfff0d7);
-    const nightAmbientColor = new THREE.Color(0x29384a);
-    const dayAmbientColor = new THREE.Color(0x7d8790);
+    const nightAmbientColor = new THREE.Color(0x4d6378);
+    const dayAmbientColor = new THREE.Color(0x9aa4aa);
     const skyColor = new THREE.Color();
     const applyEnvironmentLighting = (environment: MidwestEnvironment) => {
       const sunAngle = ((environment.hour - 12) / 12) * Math.PI;
@@ -1552,9 +1580,11 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
       hemisphereLight.color.lerpColors(nightLightColor, daySkyColor, environment.daylight);
       hemisphereLight.groundColor.lerpColors(nightAmbientColor, dayAmbientColor, environment.daylight);
-      hemisphereLight.intensity = 1.05 + environment.daylight * 0.95;
+      hemisphereLight.intensity = 1.05 + environment.daylight * 1.1 +
+        (1 - environment.daylight) * 0.12;
       ambientLight.color.lerpColors(nightAmbientColor, dayAmbientColor, environment.daylight);
-      ambientLight.intensity = 0.72 + environment.daylight * 0.72;
+      ambientLight.intensity = 0.72 + environment.daylight * 0.88 +
+        (1 - environment.daylight) * 0.12;
       cyanAmbient.intensity = 0.08 + (1 - environment.daylight) * 0.24;
       playerFillLight.intensity = 2.0 + (1 - environment.daylight) * 12;
 
@@ -1601,14 +1631,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         if (elapsed - lastEnvironmentUpdate >= 0.5) {
           activeEnvironment = getMidwestEnvironment();
           applyEnvironmentLighting(activeEnvironment);
-          setEnvironmentDisplay(previous =>
-            previous.timeLabel === activeEnvironment.timeLabel &&
-            previous.weather === activeEnvironment.weather &&
-            previous.temperatureC === activeEnvironment.temperatureC &&
-            previous.season === activeEnvironment.season
-              ? previous
-              : activeEnvironment
-          );
           lastEnvironmentUpdate = elapsed;
         }
         if (!galleryArtworksLoaded && elapsed - lastGalleryProximityCheck > 1) {
@@ -1732,7 +1754,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           const minimumScale = Math.min(maximumScale, minPixelRatioRef.current);
           const currentScale = renderScaleRef.current;
           let nextScale = currentScale;
-          setPerformanceFps(Math.round(measuredFps));
           if (measuredFps < 57 && currentScale > minimumScale) {
             nextScale = Math.max(minimumScale, currentScale - 0.1);
           } else if (measuredFps >= 59 && elapsed - lastResolutionChange >= 8) {
@@ -1741,15 +1762,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
 
           if (nextScale !== currentScale) {
             renderScaleRef.current = nextScale;
-            setRenderScale(nextScale);
             lastResolutionChange = elapsed;
-            const width = containerRef.current!.clientWidth;
-            const height = containerRef.current!.clientHeight;
             renderer.setPixelRatio(nextScale);
-            renderer.setSize(width, height);
             composer.setPixelRatio(nextScale);
-            composer.setSize(width, height);
-            smaaPass.setSize(width * nextScale, height * nextScale);
           }
 
           fpsSampleStart = elapsed;
@@ -1812,7 +1827,7 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
             const wheelRadius = activeVehicle.wheelRadius;
             activeVehicle.group.position.set(
               nextX,
-              Math.max(roadSurfaceHeight, getGroundHeight(nextX, nextZ)),
+              Math.max(roadSurfaceHeight, getRoadHeight(nextX, nextZ)),
               nextZ
             );
             activeVehicle.wheels.forEach(wheel => {
@@ -1897,7 +1912,9 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           }
 
           const groundHeight = getGroundHeight(playerGroup.position.x, playerGroup.position.z);
-          if (playerGroup.position.y <= groundHeight) {
+          if (!isJumping) {
+            playerGroup.position.y = groundHeight;
+          } else if (playerGroup.position.y <= groundHeight) {
             playerGroup.position.y = groundHeight;
             isJumping = false;
             jumpVelocity = 0;
@@ -1907,10 +1924,10 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
         localCharacter?.setMoving(isMoving);
         localCharacter?.update(delta);
 
-        // Hide local character mesh & nametag in 1st person mode so it doesn't block camera
+        // Keep the local name hidden; remote players retain their nametags.
         const isFirstPerson = cameraModeRef.current === '1ST';
         localCharacterMesh.visible = !isFirstPerson;
-        localNametag.visible = !isFirstPerson;
+        localNametag.visible = false;
 
         // Broadcast local position to peers (~25Hz)
         const nowMs = performance.now();
@@ -2202,11 +2219,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
       camera.updateProjectionMatrix();
       renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
       try { composer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight); } catch {}
-      try { composer.setPixelRatio(renderer.getPixelRatio()); } catch {}
-      try {
-        const pr2 = renderer.getPixelRatio();
-        (smaaPass as any).setSize(containerRef.current.clientWidth * pr2, containerRef.current.clientHeight * pr2);
-      } catch {}
     };
     window.addEventListener('resize', handleResize);
 
@@ -2388,50 +2400,6 @@ const GodotFoyerImpl: React.FC<GodotFoyerProps> = ({ onExit }) => {
           </div>
         </div>
       )}
-
-      <div
-        aria-label="Rendering performance"
-        className="absolute left-3 top-3 z-20 rounded-lg border border-cyan-300/20 bg-[#08111e]/75 px-2.5 py-1.5 font-mono text-[10px] text-cyan-100 shadow-lg pointer-events-none"
-      >
-        <span className={performanceFps >= 58 ? 'text-emerald-300' : 'text-amber-300'}>
-          {performanceFps || '--'} FPS
-        </span>
-        <span className="mx-1.5 text-white/40">/</span>
-        <span>60 target</span>
-        <span className="mx-1.5 text-white/40">·</span>
-        <span>{renderScale.toFixed(2)}x</span>
-      </div>
-
-      <div
-        aria-live="polite"
-        aria-label={gamepadName ? `Controller connected: ${gamepadName}` : 'No controller detected'}
-        className="absolute left-3 top-11 z-20 max-w-[min(24rem,calc(100%-1.5rem))] truncate rounded-lg border border-cyan-300/20 bg-[#08111e]/75 px-2.5 py-1.5 font-mono text-[10px] text-cyan-100 shadow-lg pointer-events-none"
-      >
-        {gamepadName ? `CONTROLLER · ${gamepadName}` : 'CONTROLLER NOT DETECTED'}
-      </div>
-
-      <div
-        aria-label={`Simulated Midwest weather: ${environmentDisplay.weatherLabel}, ${Math.round(environmentDisplay.temperatureC * 9 / 5 + 32)} degrees Fahrenheit. Game time ${environmentDisplay.timeLabel}.`}
-        className="absolute left-3 top-[4.75rem] z-20 rounded-lg border border-sky-200/20 bg-[#08111e]/80 px-2.5 py-1.5 font-mono text-[10px] text-sky-100 shadow-lg pointer-events-none"
-      >
-        <div className="flex items-center gap-1.5">
-          <span aria-hidden="true">
-            {({
-              clear: '☀',
-              'partly-cloudy': '⛅',
-              overcast: '☁',
-              rain: '🌧',
-              thunderstorm: '⚡',
-              snow: '❄',
-              fog: '≋'
-            })[environmentDisplay.weather]}
-          </span>
-          <span>MIDWEST CYCLE · {environmentDisplay.timeLabel}</span>
-        </div>
-        <div className="mt-0.5 text-[9px] uppercase tracking-wider text-sky-100/70">
-          {environmentDisplay.season} · {environmentDisplay.weatherLabel} · {Math.round(environmentDisplay.temperatureC * 9 / 5 + 32)}°F
-        </div>
-      </div>
 
       {isTouchDevice && touchControlsEnabled && !selectedBillboardStory && !showTipModal && !sceneErrorMessage && (
         <div className="absolute inset-0 z-[60] pointer-events-none">

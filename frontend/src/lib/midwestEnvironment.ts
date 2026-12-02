@@ -25,6 +25,9 @@ export interface MidwestEnvironment {
 const GAME_DAY_MILLISECONDS = 20 * 60 * 1000;
 const WEATHER_WINDOW_MILLISECONDS = 10 * 60 * 1000;
 const IS_DEVELOPMENT = typeof import.meta.env !== 'undefined' && import.meta.env.DEV;
+const FORCE_DAYTIME =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('civicverseDay') === '1';
 
 const centralDateFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago',
@@ -90,8 +93,8 @@ export function getMidwestEnvironment(timestamp = Date.now()): MidwestEnvironmen
   const month = Number(dateParts.find(part => part.type === 'month')?.value);
   const day = Number(dateParts.find(part => part.type === 'day')?.value);
   const season = getSeason(month);
-  const weather = getWeather(season, timestamp);
-  const dayPhase = IS_DEVELOPMENT
+  const weather = FORCE_DAYTIME ? 'clear' : getWeather(season, timestamp);
+  const dayPhase = IS_DEVELOPMENT || FORCE_DAYTIME
     ? GAME_DAY_MILLISECONDS / 2
     : ((timestamp % GAME_DAY_MILLISECONDS) + GAME_DAY_MILLISECONDS) % GAME_DAY_MILLISECONDS;
   const hour = (dayPhase / GAME_DAY_MILLISECONDS) * 24;

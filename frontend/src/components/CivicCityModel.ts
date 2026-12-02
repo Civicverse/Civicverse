@@ -163,7 +163,6 @@ export interface CityAnimationHandles {
   streetLightLimit: number;
   lastStreetLightUpdate: number;
   trafficSignals: TrafficSignalMaterials;
-  buildingWindowMaterial: THREE.MeshStandardMaterial;
   buildingFacadeMaterial: THREE.MeshPhysicalMaterial;
   buildingCladdingMaterial: THREE.MeshStandardMaterial;
   puddles: THREE.InstancedMesh;
@@ -178,6 +177,7 @@ export interface CityAnimationHandles {
   weatherParticleCount: number;
   vehicles: DriveableVehicleHandle[];
   collisionObstacles: CollisionObstacle[];
+  walkableSurfaces: WalkableSurface[];
   galleryArtworkGroup: THREE.Group;
   galleryInterior: {
     x: number;
@@ -207,6 +207,21 @@ export interface CollisionObstacle {
   halfWidth: number;
   halfDepth: number;
   rotationY: number;
+}
+
+export interface WalkableSurface {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  cornerRadius: number;
+  rotationY: number;
+  height: number;
+  slopeRise?: number;
+  boundary?: Array<{ x: number; z: number }>;
+  innerWidth?: number;
+  innerDepth?: number;
+  innerCornerRadius?: number;
 }
 
 export interface DriveableVehicleHandle {
@@ -375,17 +390,8 @@ function createConcretePBR(
   cDiff.height = size;
   const ctxD = cDiff.getContext('2d')!;
 
-  ctxD.fillStyle = sidewalkFinish ? '#b1a58e' : '#82888f';
+  ctxD.fillStyle = sidewalkFinish ? '#62696a' : '#82888f';
   ctxD.fillRect(0, 0, size, size);
-  if (sidewalkFinish) {
-    const slabColors = ['#b9ad96', '#a99d87', '#c1b59d', '#b0a58e'];
-    for (let row = 0; row < 2; row += 1) {
-      for (let column = 0; column < 2; column += 1) {
-        ctxD.fillStyle = slabColors[row * 2 + column];
-        ctxD.fillRect(column * size / 2, row * size / 2, size / 2, size / 2);
-      }
-    }
-  }
 
   const dData = ctxD.getImageData(0, 0, size, size);
   const pix = dData.data;
@@ -396,6 +402,26 @@ function createConcretePBR(
     pix[i + 2] = Math.min(255, Math.max(0, pix[i + 2] + r - 2));
   }
   ctxD.putImageData(dData, 0, 0);
+
+  if (sidewalkFinish) {
+    const tileSize = size / 4;
+    const tileColors = ['#adb3b1', '#a4aaa9', '#b4b9b6', '#a9afad'];
+    for (let row = 0; row < 4; row += 1) {
+      const offsetX = row % 2 === 0 ? 0 : tileSize / 2;
+      for (let column = -1; column < 5; column += 1) {
+        const x = column * tileSize + offsetX;
+        const y = row * tileSize;
+        ctxD.fillStyle = tileColors[(row * 3 + column + 4) % tileColors.length];
+        ctxD.fillRect(x + 5, y + 5, tileSize - 10, tileSize - 10);
+        ctxD.fillStyle = 'rgba(230, 235, 231, 0.34)';
+        ctxD.fillRect(x + 6, y + 6, tileSize - 12, 3);
+        ctxD.fillRect(x + 6, y + 6, 3, tileSize - 12);
+        ctxD.fillStyle = 'rgba(40, 46, 46, 0.22)';
+        ctxD.fillRect(x + 6, y + tileSize - 9, tileSize - 12, 3);
+        ctxD.fillRect(x + tileSize - 9, y + 6, 3, tileSize - 12);
+      }
+    }
+  }
 
   for (let fleck = 0; fleck < 1400; fleck += 1) {
     const tone = 86 + Math.floor(Math.random() * 92);
@@ -450,23 +476,17 @@ function createConcretePBR(
     }
   }
 
-  ctxD.strokeStyle = `rgba(45, 50, 56, ${sidewalkFinish ? 0.58 : 0.45})`;
-  ctxD.lineWidth = sidewalkFinish ? 5 : 4;
-  ctxD.beginPath();
-  ctxD.moveTo(0, size / 2);
-  ctxD.lineTo(size, size / 2);
-  ctxD.moveTo(size / 2, 0);
-  ctxD.lineTo(size / 2, size);
-  ctxD.stroke();
-  ctxD.strokeStyle = 'rgba(220, 226, 232, 0.2)';
-  ctxD.lineWidth = 2;
-  ctxD.beginPath();
-  ctxD.moveTo(0, size / 2 - 3);
-  ctxD.lineTo(size, size / 2 - 3);
-  ctxD.moveTo(size / 2 - 3, 0);
-  ctxD.lineTo(size / 2 - 3, size);
-  ctxD.stroke();
-  ctxD.strokeRect(0, 0, size, size);
+  if (!sidewalkFinish) {
+    ctxD.strokeStyle = 'rgba(45, 50, 56, 0.45)';
+    ctxD.lineWidth = 4;
+    ctxD.beginPath();
+    ctxD.moveTo(0, size / 2);
+    ctxD.lineTo(size, size / 2);
+    ctxD.moveTo(size / 2, 0);
+    ctxD.lineTo(size / 2, size);
+    ctxD.stroke();
+    ctxD.strokeRect(0, 0, size, size);
+  }
 
   const map = new THREE.CanvasTexture(cDiff);
   map.wrapS = THREE.RepeatWrapping;
@@ -481,15 +501,17 @@ function createConcretePBR(
   const ctxN = cNorm.getContext('2d')!;
   ctxN.fillStyle = '#8080ff';
   ctxN.fillRect(0, 0, size, size);
-  ctxN.strokeStyle = '#6060e0';
-  ctxN.lineWidth = 4;
-  ctxN.strokeRect(0, 0, size, size);
-  ctxN.beginPath();
-  ctxN.moveTo(0, size / 2);
-  ctxN.lineTo(size, size / 2);
-  ctxN.moveTo(size / 2, 0);
-  ctxN.lineTo(size / 2, size);
-  ctxN.stroke();
+  if (!sidewalkFinish) {
+    ctxN.strokeStyle = '#6060e0';
+    ctxN.lineWidth = 4;
+    ctxN.strokeRect(0, 0, size, size);
+    ctxN.beginPath();
+    ctxN.moveTo(0, size / 2);
+    ctxN.lineTo(size, size / 2);
+    ctxN.moveTo(size / 2, 0);
+    ctxN.lineTo(size / 2, size);
+    ctxN.stroke();
+  }
   for (let grain = 0; grain < 900; grain += 1) {
     const radius = 0.7 + Math.random() * 2;
     ctxN.fillStyle = Math.random() < 0.5
@@ -713,9 +735,6 @@ function createParcelGroundTexture(): THREE.CanvasTexture {
 function createSkyscraperFacadeTexture(): {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
-  wallAlphaMap: THREE.CanvasTexture;
-  paneAlphaMap: THREE.CanvasTexture;
-  glassReflectionMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
@@ -728,18 +747,6 @@ function createSkyscraperFacadeTexture(): {
   emissiveCanvas.width = size;
   emissiveCanvas.height = size;
   const emissiveCtx = emissiveCanvas.getContext('2d')!;
-  const wallAlphaCanvas = document.createElement('canvas');
-  wallAlphaCanvas.width = size;
-  wallAlphaCanvas.height = size;
-  const wallAlphaCtx = wallAlphaCanvas.getContext('2d')!;
-  const paneAlphaCanvas = document.createElement('canvas');
-  paneAlphaCanvas.width = size;
-  paneAlphaCanvas.height = size;
-  const paneAlphaCtx = paneAlphaCanvas.getContext('2d')!;
-  const reflectionCanvas = document.createElement('canvas');
-  reflectionCanvas.width = size;
-  reflectionCanvas.height = size;
-  const reflectionCtx = reflectionCanvas.getContext('2d')!;
   const heightCanvas = document.createElement('canvas');
   heightCanvas.width = size;
   heightCanvas.height = size;
@@ -757,12 +764,6 @@ function createSkyscraperFacadeTexture(): {
   ctx.fillRect(0, 0, size, size);
   emissiveCtx.fillStyle = '#000000';
   emissiveCtx.fillRect(0, 0, size, size);
-  wallAlphaCtx.fillStyle = '#ffffff';
-  wallAlphaCtx.fillRect(0, 0, size, size);
-  paneAlphaCtx.fillStyle = '#000000';
-  paneAlphaCtx.fillRect(0, 0, size, size);
-  reflectionCtx.fillStyle = '#000000';
-  reflectionCtx.fillRect(0, 0, size, size);
   emissiveCtx.globalAlpha = 0.5;
   heightCtx.fillStyle = '#bcbcbc';
   heightCtx.fillRect(0, 0, size, size);
@@ -781,24 +782,6 @@ function createSkyscraperFacadeTexture(): {
       const windowY = r * cellH + 4;
       const windowW = cellW - 10;
       const windowH = cellH - 8;
-      wallAlphaCtx.fillStyle = '#000000';
-      wallAlphaCtx.fillRect(windowX + 2, windowY + 2, windowW - 4, windowH - 4);
-      paneAlphaCtx.fillStyle = '#ffffff';
-      paneAlphaCtx.fillRect(windowX + 2, windowY + 2, windowW - 4, windowH - 4);
-      const reflectionGradient = reflectionCtx.createLinearGradient(windowX, windowY, windowX + windowW, windowY + windowH);
-      reflectionGradient.addColorStop(0, '#657d87');
-      reflectionGradient.addColorStop(0.52, '#1b2b35');
-      reflectionGradient.addColorStop(1, '#8a9ca0');
-      reflectionCtx.fillStyle = reflectionGradient;
-      reflectionCtx.fillRect(windowX + 2, windowY + 2, windowW - 4, windowH - 4);
-      reflectionCtx.fillStyle = 'rgba(230, 242, 235, 0.48)';
-      reflectionCtx.beginPath();
-      reflectionCtx.moveTo(windowX + windowW * 0.78, windowY + 2);
-      reflectionCtx.lineTo(windowX + windowW * 0.88, windowY + 2);
-      reflectionCtx.lineTo(windowX + windowW * 0.34, windowY + windowH - 2);
-      reflectionCtx.lineTo(windowX + windowW * 0.26, windowY + windowH - 2);
-      reflectionCtx.closePath();
-      reflectionCtx.fill();
       const isLit = [0, 1, 2, 4, 5, 7, 8, 9, 11, 13, 14, 16, 19, 23, 26].includes(seed);
       const lightColor = ['#ffe59c', '#ffdc80', '#fff0b7'][seed % 3];
 
@@ -913,9 +896,6 @@ function createSkyscraperFacadeTexture(): {
 
   const map = new THREE.CanvasTexture(canvas);
   const emissiveMap = new THREE.CanvasTexture(emissiveCanvas);
-  const wallAlphaMap = new THREE.CanvasTexture(wallAlphaCanvas);
-  const paneAlphaMap = new THREE.CanvasTexture(paneAlphaCanvas);
-  const glassReflectionMap = new THREE.CanvasTexture(reflectionCanvas);
   const heightData = heightCtx.getImageData(0, 0, size, size).data;
   const normalCanvas = document.createElement('canvas');
   normalCanvas.width = size;
@@ -941,18 +921,15 @@ function createSkyscraperFacadeTexture(): {
   normalContext.putImageData(normalData, 0, 0);
   const normalMap = new THREE.CanvasTexture(normalCanvas);
   const roughnessMap = new THREE.CanvasTexture(roughnessCanvas);
-  [map, emissiveMap, wallAlphaMap, paneAlphaMap, glassReflectionMap, normalMap, roughnessMap].forEach(texture => {
+  [map, emissiveMap, normalMap, roughnessMap].forEach(texture => {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(2, 6);
+    texture.repeat.set(1, 2);
     texture.anisotropy = 16;
   });
   map.colorSpace = THREE.SRGBColorSpace;
   emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  wallAlphaMap.colorSpace = THREE.NoColorSpace;
-  paneAlphaMap.colorSpace = THREE.NoColorSpace;
-  glassReflectionMap.colorSpace = THREE.SRGBColorSpace;
-  return { map, emissiveMap, wallAlphaMap, paneAlphaMap, glassReflectionMap, normalMap, roughnessMap };
+  return { map, emissiveMap, normalMap, roughnessMap };
 }
 
 // -------------------------------------------------------------------------
@@ -1946,6 +1923,24 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     }
     uv.needsUpdate = true;
   };
+  const applyAsphaltPlanarUvs = (geometry: THREE.BufferGeometry) => {
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    if (!uv) throw new Error('Asphalt geometry is missing texture coordinates.');
+    for (let i = 0; i < uv.count; i += 1) {
+      uv.setXY(i, position.getX(i) / 40, position.getZ(i) / 40);
+    }
+    uv.needsUpdate = true;
+  };
+  const applyWorldPlanarUvs = (geometry: THREE.BufferGeometry) => {
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    if (!uv) throw new Error('Concrete geometry is missing texture coordinates.');
+    for (let i = 0; i < uv.count; i += 1) {
+      uv.setXY(i, position.getX(i), position.getZ(i));
+    }
+    uv.needsUpdate = true;
+  };
 
   // -----------------------------------------------------------------------
   // PBR Materials
@@ -1969,7 +1964,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     roughness: 0.98,
     metalness: 0
   });
-  concreteMaterial.normalScale.set(0.18, 0.18);
+  concreteMaterial.normalScale.set(0, 0);
 
   const groundMaterial = new THREE.MeshStandardMaterial({
     map: concretePBR.map,
@@ -2003,8 +1998,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   });
 
   const curbMaterial = new THREE.MeshStandardMaterial({
-    color: 0xb6ab95,
-    roughness: 0.84,
+    map: sidewalkPBR.map,
+    roughnessMap: sidewalkPBR.roughnessMap,
+    roughness: 0.98,
     metalness: 0
   });
 
@@ -2055,36 +2051,17 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const bldgGlassMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xe5d6b8,
     map: facadeTextures.map,
-    alphaMap: facadeTextures.wallAlphaMap,
-    alphaTest: 0.5,
+    emissiveMap: facadeTextures.emissiveMap,
     normalMap: facadeTextures.normalMap,
     roughnessMap: facadeTextures.roughnessMap,
-    roughness: 0.48,
-    metalness: 0.12,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.18,
-    emissive: 0xa99a72,
+    roughness: 0.66,
+    metalness: 0.04,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.4,
+    emissive: 0xffffff,
     emissiveIntensity: 0.1
   });
-  bldgGlassMaterial.normalScale.set(0.18, 0.18);
-
-  const bldgWindowPaneMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xf2e5ca,
-    map: facadeTextures.glassReflectionMap,
-    alphaMap: facadeTextures.paneAlphaMap,
-    alphaTest: 0.05,
-    emissive: 0xffd991,
-    emissiveMap: facadeTextures.emissiveMap,
-    emissiveIntensity: 0.82,
-    transparent: true,
-    opacity: 0.66,
-    roughness: 0.22,
-    metalness: 0.08,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.12,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
+  bldgGlassMaterial.normalScale.set(0.08, 0.08);
 
   const facadeStoneTexture = createFacadeStoneTexture();
   const bldgDarkFacadeMaterial = new THREE.MeshStandardMaterial({
@@ -2101,7 +2078,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     vertexColors: true,
     roughness: 0.86,
     metalness: 0.03,
-    emissive: 0x14110c,
+    emissive: 0x53616b,
     emissiveIntensity: 0.035
   });
   bldgCladdingMaterial.normalScale.set(0.24, 0.24);
@@ -2212,11 +2189,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const tactileGeometries: THREE.BufferGeometry[] = [];
   const manholeGeometries: THREE.BufferGeometry[] = [];
   const stainlessGeometries: THREE.BufferGeometry[] = [];
-  const poleGeometries: THREE.BufferGeometry[] = [];
   const parcelGeometries: THREE.BufferGeometry[] = [];
   const whitePaintGeometries: THREE.BufferGeometry[] = [];
   const yellowPaintGeometries: THREE.BufferGeometry[] = [];
-  const lightGeometries: THREE.BufferGeometry[] = [];
   const bldgGlassGeometries: THREE.BufferGeometry[] = [];
   const bldgDarkGeometries: THREE.BufferGeometry[] = [];
   const bldgConcreteGeometries: THREE.BufferGeometry[] = [];
@@ -2241,6 +2216,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const streetSpotLights: THREE.SpotLight[] = [];
   const vehicles: DriveableVehicleHandle[] = [];
   const collisionObstacles: CollisionObstacle[] = [];
+  const walkableSurfaces: WalkableSurface[] = [];
 
   // CONSTANTS & DIMENSIONS
   const ROUNDABOUT_INNER_R = 14.0;
@@ -2253,14 +2229,21 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   const AVENUE_WIDTH = 20.0;
   const AVENUE_HALF = AVENUE_WIDTH / 2;
   const AVENUE_EDGE_OFFSET = AVENUE_HALF - 0.55;
+  const PARKING_LANE_OFFSET = AVENUE_HALF + 2.2;
+  const PARKING_BAY_WIDTH = 3.6;
+  const PARKING_BAY_HALF_WIDTH = PARKING_BAY_WIDTH / 2;
+  const ROAD_EDGE_CLEARANCE = 0.12;
+  const AVENUE_SIDEWALK_EDGE = PARKING_LANE_OFFSET + PARKING_BAY_HALF_WIDTH + ROAD_EDGE_CLEARANCE;
+  const AVENUE_PAVED_WIDTH = AVENUE_SIDEWALK_EDGE * 2;
   const AVENUE_SPAN = 400.0;
   const AVENUE_DASH_SPACING = 9.2;
   const GRID_STREET_WIDTH = 10.0;
-  const AVENUE_SIDEWALK_OFFSET = AVENUE_HALF + 5.5;
-  const AVENUE_LIGHT_POLE_OFFSET = AVENUE_SIDEWALK_OFFSET - 1.0;
-  const AVENUE_SIGNAL_POLE_OFFSET = AVENUE_HALF + 9.5;
-  const GRID_SIDEWALK_OFFSET = GRID_STREET_WIDTH / 2 + 3;
-  const GRID_SIGNAL_POLE_OFFSET = GRID_SIDEWALK_OFFSET + 2.5;
+  const GRID_SIDEWALK_EDGE = GRID_STREET_WIDTH / 2 - 0.55 + 0.14 / 2;
+  const AVENUE_SIDEWALK_OFFSET = AVENUE_SIDEWALK_EDGE + 1.7;
+  const AVENUE_LIGHT_POLE_OFFSET = AVENUE_SIDEWALK_OFFSET;
+  const AVENUE_SIGNAL_POLE_OFFSET = AVENUE_SIDEWALK_OFFSET;
+  const GRID_SIGNAL_POLE_OFFSET = GRID_STREET_WIDTH / 2 + 1.6;
+  const ROUNDABOUT_SIDEWALK_OFFSET = 19.0;
 
   const avenueAngles = [
     Math.PI / 4,
@@ -2273,7 +2256,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // 1. UNIFIED CONTINUOUS ASPHALT ROADWAY NETWORK (Completely Clear of Obstacles)
   // -----------------------------------------------------------------------
   const roundaboutGeo = new THREE.RingGeometry(ROUNDABOUT_INNER_R, ROUNDABOUT_OUTER_R, 64);
-  scaleTextureUvs(roundaboutGeo, 2, 2);
   roundaboutGeo.rotateX(-Math.PI / 2);
   roundaboutGeo.translate(0, ROUNDABOUT_ROAD_Y, 0);
   asphaltGeometries.push(roundaboutGeo);
@@ -2283,8 +2265,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const avenueLen = AVENUE_SPAN - startR;
     const centerDist = startR + avenueLen / 2;
 
-    const avenueGeo = new THREE.PlaneGeometry(AVENUE_WIDTH, avenueLen);
-    scaleTextureUvs(avenueGeo, AVENUE_WIDTH / 40, avenueLen / 40);
+    const avenueGeo = new THREE.PlaneGeometry(AVENUE_PAVED_WIDTH, avenueLen);
     avenueGeo.rotateX(-Math.PI / 2);
     avenueGeo.rotateY(angle);
     avenueGeo.translate(
@@ -2313,7 +2294,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   gridStreets.forEach(u => {
     const street = new THREE.PlaneGeometry(GRID_STREET_WIDTH, gridLength);
-    scaleTextureUvs(street, GRID_STREET_WIDTH / 40, gridLength / 40);
     street.rotateX(-Math.PI / 2);
     street.rotateY(Math.PI / 4);
     street.translate(u / SQRT2, GRID_U_ROAD_Y, -u / SQRT2);
@@ -2322,7 +2302,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   gridStreets.forEach(v => {
     const street = new THREE.PlaneGeometry(GRID_STREET_WIDTH, gridLength);
-    scaleTextureUvs(street, GRID_STREET_WIDTH / 40, gridLength / 40);
     street.rotateX(-Math.PI / 2);
     street.rotateY(-Math.PI / 4);
     street.translate(v / SQRT2, GRID_V_ROAD_Y, v / SQRT2);
@@ -2331,13 +2310,11 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   const bypassR = 45.0;
   const eastBypass = new THREE.RingGeometry(bypassR - 5.0, bypassR + 5.0, 32, 1, -Math.PI / 4, Math.PI / 2);
-  scaleTextureUvs(eastBypass, 2, 2);
   eastBypass.rotateX(-Math.PI / 2);
   eastBypass.translate(0, ROUNDABOUT_ROAD_Y, 0);
   asphaltGeometries.push(eastBypass);
 
   const westBypass = new THREE.RingGeometry(bypassR - 5.0, bypassR + 5.0, 32, 1, (3 * Math.PI) / 4, Math.PI / 2);
-  scaleTextureUvs(westBypass, 2, 2);
   westBypass.rotateX(-Math.PI / 2);
   westBypass.translate(0, ROUNDABOUT_ROAD_Y, 0);
   asphaltGeometries.push(westBypass);
@@ -2345,19 +2322,35 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // -----------------------------------------------------------------------
   // 2. CENTRAL ROUNDABOUT ISLAND & "THE GAT" CIVIC MONUMENT
   // -----------------------------------------------------------------------
-  const centralPlazaGeo = new THREE.CircleGeometry(ROUNDABOUT_INNER_R, 64);
+  const centralPlazaShape = new THREE.Shape();
+  centralPlazaShape.absarc(0, 0, ROUNDABOUT_INNER_R, 0, Math.PI * 2, false);
+  centralPlazaShape.closePath();
+  const centralPlazaGeo = new THREE.ExtrudeGeometry(centralPlazaShape, {
+    depth: 0.14,
+    bevelEnabled: false,
+    curveSegments: 64
+  });
   centralPlazaGeo.rotateX(-Math.PI / 2);
   centralPlazaGeo.translate(0, 0.150, 0);
   concreteGeometries.push(centralPlazaGeo);
+  walkableSurfaces.push({
+    x: 0,
+    z: 0,
+    width: ROUNDABOUT_INNER_R * 2,
+    depth: ROUNDABOUT_INNER_R * 2,
+    cornerRadius: ROUNDABOUT_INNER_R,
+    rotationY: 0,
+    height: 0.29
+  });
 
   const centralCurbGeo = new THREE.RingGeometry(ROUNDABOUT_INNER_R - 0.45, ROUNDABOUT_INNER_R, 64);
   centralCurbGeo.rotateX(-Math.PI / 2);
-  centralCurbGeo.translate(0, 0.170, 0);
+  centralCurbGeo.translate(0, 0.294, 0);
   curbGeometries.push(centralCurbGeo);
 
   const innerBand = new THREE.RingGeometry(8.0, 8.4, 64);
   innerBand.rotateX(-Math.PI / 2);
-  innerBand.translate(0, 0.152, 0);
+  innerBand.translate(0, 0.292, 0);
   curbGeometries.push(innerBand);
 
   const gatGroup = new THREE.Group();
@@ -2366,7 +2359,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   const basinRing = new THREE.RingGeometry(5.2, 6.2, 48);
   basinRing.rotateX(-Math.PI / 2);
-  basinRing.translate(0, 0.40, 0);
+  basinRing.translate(0, 0.54, 0);
   curbGeometries.push(basinRing);
 
   const waterGeo = new THREE.CircleGeometry(5.2, 48);
@@ -2443,9 +2436,11 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   gatMagentaLight.target = statueTorso;
   gatGroup.add(gatMagentaLight);
 
+  gatGroup.position.y = 0.14;
   cityGroup.add(gatGroup);
   const holidayTreeGroup = new THREE.Group();
   holidayTreeGroup.name = 'Midwest_Holiday_Centerpiece';
+  holidayTreeGroup.position.y = 0.14;
   const holidayTreeLights: Array<{ light: THREE.PointLight; baseIntensity: number }> = [];
   const snowBase = new THREE.Mesh(
     new THREE.CylinderGeometry(5.4, 5.7, 0.3, 32),
@@ -2774,10 +2769,10 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // 4. SIDEWALKS, CURBS & URBAN PARCEL LOTS
   // -----------------------------------------------------------------------
   const centralBlocks = [
-    { uMin: 14, uMax: 60, vMin: 14, vMax: 60 },
-    { uMin: -60, uMax: -14, vMin: -60, vMax: -14 },
-    { uMin: 14, uMax: 60, vMin: -60, vMax: -14 },
-    { uMin: -60, uMax: -14, vMin: 14, vMax: 60 }
+    { uMin: 18, uMax: 60, vMin: 18, vMax: 60 },
+    { uMin: -60, uMax: -18, vMin: -60, vMax: -18 },
+    { uMin: 18, uMax: 60, vMin: -60, vMax: -18 },
+    { uMin: -60, uMax: -18, vMin: 18, vMax: 60 }
   ];
   const addRaisedSidewalkRing = (
     width: number,
@@ -2799,6 +2794,18 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     sidewalk.rotateY(Math.PI / 4);
     sidewalk.translate(center.x, 0.15, center.z);
     concreteGeometries.push(sidewalk);
+    walkableSurfaces.push({
+      x: center.x,
+      z: center.z,
+      width,
+      depth: height,
+      cornerRadius: outerRadius,
+      innerWidth,
+      innerDepth: innerHeight,
+      innerCornerRadius: innerRadius,
+      rotationY: Math.PI / 4,
+      height: 0.29
+    });
 
     const curbShape = createRoundedRectShape(
       width - 0.12,
@@ -2819,9 +2826,22 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     curb.rotateY(Math.PI / 4);
     curb.translate(center.x, 0.15, center.z);
     curbGeometries.push(curb);
+    walkableSurfaces.push({
+      x: center.x,
+      z: center.z,
+      width: width - 0.12,
+      depth: height - 0.12,
+      cornerRadius: Math.max(0.25, outerRadius - 0.06),
+      innerWidth: width - 0.72,
+      innerDepth: height - 0.72,
+      innerCornerRadius: Math.max(0.2, outerRadius - 0.36),
+      rotationY: Math.PI / 4,
+      height: 0.29
+    });
 
     const rampLength = 2.5;
-    const rampSlope = Math.atan(0.14 / rampLength);
+    const rampHeight = 0.29;
+    const rampSlope = Math.atan((rampHeight - AVENUE_ROAD_Y) / rampLength);
     const addRamp = (localX: number, localZ: number, sideRotation: number, slope: number) => {
       const ramp = new THREE.PlaneGeometry(1.8, rampLength);
       ramp.rotateX(-Math.PI / 2);
@@ -2829,8 +2849,22 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       ramp.rotateY(sideRotation);
       ramp.translate(localX, 0, localZ);
       ramp.rotateY(Math.PI / 4);
-      ramp.translate(center.x, 0.22, center.z);
+      ramp.translate(center.x, (rampHeight + AVENUE_ROAD_Y) / 2, center.z);
       concreteGeometries.push(ramp);
+
+      const rampCenter = new THREE.Vector3(localX, 0, localZ)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)
+        .add(new THREE.Vector3(center.x, 0, center.z));
+      walkableSurfaces.push({
+        x: rampCenter.x,
+        z: rampCenter.z,
+        width: 1.8,
+        depth: rampLength,
+        cornerRadius: 0,
+        rotationY: Math.PI / 4 + sideRotation,
+        height: (rampHeight + AVENUE_ROAD_Y) / 2,
+        slopeRise: -Math.tan(slope) * rampLength
+      });
     };
 
     addRamp(0, height / 2 - rampLength / 2, 0, rampSlope);
@@ -2846,9 +2880,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const cv = (blk.vMin + blk.vMax) / 2;
     const pos = uToWorld(cu, cv);
 
-    addRaisedSidewalkRing(w, h, 4.0, w - 5.0, h - 5.0, 3.0, pos);
+    addRaisedSidewalkRing(w, h, 1.0, w - 4.0, h - 4.0, 3.0, pos);
 
-    const lotShape = createRoundedRectShape(w - 5.0, h - 5.0, 3.0);
+    const lotShape = createRoundedRectShape(w - 4.0, h - 4.0, 3.0);
     const lotGeo = new THREE.ShapeGeometry(lotShape);
     lotGeo.rotateX(-Math.PI / 2);
     lotGeo.rotateY(Math.PI / 4);
@@ -2856,24 +2890,92 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     parcelGeometries.push(lotGeo);
   });
 
-  const blockRanges = [-188, -124, -60, 4, 68, 132];
-  const getBlockBounds = (start: number) => ({
-    min: start === 4 ? AVENUE_HALF : start,
-    max: start === -60 ? -AVENUE_HALF : start + 54
-  });
-  blockRanges.forEach(u => {
-    blockRanges.forEach(v => {
-      if (Math.abs(u) < 65 && Math.abs(v) < 65) return;
+  const addCentralSidewalkConnector = (
+    alongAxis: 'u' | 'v',
+    uSign: -1 | 1,
+    vSign: -1 | 1
+  ) => {
+    const edge = AVENUE_SIDEWALK_EDGE;
+    const blockEdge = 18;
+    const blockEnd = 64 - GRID_SIDEWALK_EDGE;
+    const points: Array<{ u: number; v: number }> = [];
+    for (let step = 0; step <= 12; step += 1) {
+      const offset = edge + (blockEdge - edge) * step / 12;
+      const circleEdge = Math.sqrt(ROUNDABOUT_OUTER_R ** 2 - offset ** 2);
+      const along = Math.max(circleEdge, blockEdge + 1);
+      points.push(alongAxis === 'u'
+        ? { u: uSign * offset, v: vSign * along }
+        : { u: uSign * along, v: vSign * offset });
+    }
+    points.push(alongAxis === 'u'
+      ? { u: uSign * blockEdge, v: vSign * blockEnd }
+      : { u: uSign * blockEnd, v: vSign * blockEdge });
+    points.push(alongAxis === 'u'
+      ? { u: uSign * edge, v: vSign * blockEnd }
+      : { u: uSign * blockEnd, v: vSign * edge });
+    if (uSign * vSign < 0) points.reverse();
 
-      const uBounds = getBlockBounds(u);
-      const vBounds = getBlockBounds(v);
+    const shape = new THREE.Shape();
+    points.forEach(({ u, v }, index) => {
+      if (index === 0) shape.moveTo(u, -v);
+      else shape.lineTo(u, -v);
+    });
+    shape.closePath();
+    const connector = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.14,
+      bevelEnabled: false
+    });
+    connector.rotateX(-Math.PI / 2);
+    connector.rotateY(Math.PI / 4);
+    connector.translate(0, 0.15, 0);
+    concreteGeometries.push(connector);
+
+    const minU = Math.min(...points.map(point => point.u));
+    const maxU = Math.max(...points.map(point => point.u));
+    const minV = Math.min(...points.map(point => point.v));
+    const maxV = Math.max(...points.map(point => point.v));
+    const centerU = (minU + maxU) / 2;
+    const centerV = (minV + maxV) / 2;
+    const center = uToWorld(centerU, centerV);
+    walkableSurfaces.push({
+      x: center.x,
+      z: center.z,
+      width: maxU - minU,
+      depth: maxV - minV,
+      cornerRadius: 0,
+      rotationY: Math.PI / 4,
+      height: 0.29,
+      boundary: points.map(({ u, v }) => ({ x: u - centerU, z: v - centerV }))
+    });
+  };
+  for (const uSign of [-1, 1] as const) {
+    for (const vSign of [-1, 1] as const) {
+      addCentralSidewalkConnector('u', uSign, vSign);
+      addCentralSidewalkConnector('v', uSign, vSign);
+    }
+  }
+
+  const gridSidewalkEdge = GRID_SIDEWALK_EDGE;
+  const avenueSidewalkEdge = AVENUE_SIDEWALK_EDGE;
+  const sidewalkBlockBounds = [
+    { min: -192 + gridSidewalkEdge, max: -128 - gridSidewalkEdge },
+    { min: -128 + gridSidewalkEdge, max: -64 - gridSidewalkEdge },
+    { min: -64 + gridSidewalkEdge, max: -avenueSidewalkEdge },
+    { min: avenueSidewalkEdge, max: 64 - gridSidewalkEdge },
+    { min: 64 + gridSidewalkEdge, max: 128 - gridSidewalkEdge },
+    { min: 128 + gridSidewalkEdge, max: 192 - gridSidewalkEdge }
+  ];
+  sidewalkBlockBounds.forEach((uBounds, uIndex) => {
+    sidewalkBlockBounds.forEach((vBounds, vIndex) => {
+      if ((uIndex === 2 || uIndex === 3) && (vIndex === 2 || vIndex === 3)) return;
+
       const bw = uBounds.max - uBounds.min;
       const bh = vBounds.max - vBounds.min;
       const cu = (uBounds.min + uBounds.max) / 2;
       const cv = (vBounds.min + vBounds.max) / 2;
       const pos = uToWorld(cu, cv);
 
-      addRaisedSidewalkRing(bw, bh, 3.5, bw - 4.5, bh - 4.5, 2.5, pos);
+      addRaisedSidewalkRing(bw, bh, 1.0, bw - 4.5, bh - 4.5, 2.5, pos);
 
       const lotShape = createRoundedRectShape(bw - 4.5, bh - 4.5, 2.5);
       const lotGeo = new THREE.ShapeGeometry(lotShape);
@@ -3037,7 +3139,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const podiumCenterY = (podiumTop + podiumBottom) / 2;
     if (!nonBillboardProfile) {
       const podiumGeo = new THREE.BoxGeometry(baseW, podiumHeight, baseD);
-      scaleTextureUvs(podiumGeo, 1, 0.1);
+      scaleTextureUvs(podiumGeo, 1, 0.2);
       podiumGeo.rotateY(Math.PI / 4);
       podiumGeo.translate(x, podiumCenterY, z);
       addBuildingComponent(podiumGeo, bldgGlassGeometries);
@@ -4215,11 +4317,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   });
 
   const treeSites: Array<{ x: number; z: number }> = [];
-  blockRanges.forEach(u => {
-    blockRanges.forEach(v => {
-      if (Math.abs(u) < 65 && Math.abs(v) < 65) return;
-      const uBounds = getBlockBounds(u);
-      const vBounds = getBlockBounds(v);
+  sidewalkBlockBounds.forEach((uBounds, uIndex) => {
+    sidewalkBlockBounds.forEach((vBounds, vIndex) => {
+      if ((uIndex === 2 || uIndex === 3) && (vIndex === 2 || vIndex === 3)) return;
       const centerU = (uBounds.min + uBounds.max) / 2;
       const centerV = (vBounds.min + vBounds.max) / 2;
       const treeOffsetU = (uBounds.max - uBounds.min) / 2 - 5;
@@ -4242,7 +4342,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   );
   const soilInstances = new THREE.InstancedMesh(
     new THREE.BoxGeometry(3.2, 0.10, 3.2),
-    new THREE.MeshStandardMaterial({ color: 0x171b18, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: 0x675943, roughness: 1 }),
     treeSites.length
   );
   const trunkHeight = 5.8;
@@ -4577,25 +4677,16 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     canvas.height = 112;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Could not create an overhead street sign.');
-    context.fillStyle = '#071521';
+    context.fillStyle = '#075536';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.shadowColor = '#22eaff';
-    context.shadowBlur = 28;
-    context.strokeStyle = '#22eaff';
-    context.lineWidth = 9;
+    context.strokeStyle = '#f4fff8';
+    context.lineWidth = 7;
     context.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
-    context.shadowBlur = 0;
-    context.strokeStyle = '#c9fbff';
-    context.lineWidth = 2;
-    context.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    context.fillStyle = '#f2fbff';
-    context.font = '700 48px Arial, sans-serif';
-    context.fillText(label, canvas.width / 2, 55);
-    context.fillStyle = '#58d9eb';
-    context.font = '600 13px Arial, sans-serif';
-    context.fillText('CIVICVERSE DISTRICT', canvas.width / 2, 91);
+    context.fillStyle = '#ffffff';
+    context.font = '700 62px Arial, sans-serif';
+    context.fillText(label, canvas.width / 2, canvas.height / 2);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
@@ -4617,34 +4708,44 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     poleMaterial,
     approachCount
   );
-  const signalMastInstances = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 0.16, 0.16),
+  const signalHeadInstances = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.60, 1.78, 0.46),
+    bldgDarkFacadeMaterial,
+    approachCount * 2
+  );
+  const signalVisorInstances = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.42, 0.08, 0.22),
+    bldgDarkFacadeMaterial,
+    approachCount * 6
+  );
+  const signalMastArmInstances = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.07, 0.09, 1, 10),
     poleMaterial,
     approachCount
   );
   const signalHangerInstances = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.16, 0.48, 0.16),
+    new THREE.CylinderGeometry(0.035, 0.035, 1, 8),
     poleMaterial,
-    approachCount
-  );
-  const signalHeadInstances = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.72, 1.85, 0.46),
-    bldgDarkFacadeMaterial,
-    approachCount
+    approachCount * 2
   );
   const streetSignFrameInstances = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(3.25, 0.78, 0.18),
+    new THREE.BoxGeometry(3.6, 0.82, 0.18),
     bldgDarkFacadeMaterial,
+    approachCount
+  );
+  const streetSignHangerInstances = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.035, 0.035, 1, 8),
+    poleMaterial,
     approachCount
   );
   const streetSignPanelInstances = {
     uAxis: new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(3.0, 0.56),
+      new THREE.PlaneGeometry(3.36, 0.62),
       streetSignMaterials.uAxis,
       axisApproachCount
     ),
     vAxis: new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(3.0, 0.56),
+      new THREE.PlaneGeometry(3.36, 0.62),
       streetSignMaterials.vAxis,
       axisApproachCount
     )
@@ -4655,20 +4756,21 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh]
   > = {
     uAxis: [
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[0], axisApproachCount),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[1], axisApproachCount),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[2], axisApproachCount)
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[0], axisApproachCount * 2),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[1], axisApproachCount * 2),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.uAxis[2], axisApproachCount * 2)
     ],
     vAxis: [
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[0], axisApproachCount),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[1], axisApproachCount),
-      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[2], axisApproachCount)
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[0], axisApproachCount * 2),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[1], axisApproachCount * 2),
+      new THREE.InstancedMesh(signalLensGeometry, trafficSignals.vAxis[2], axisApproachCount * 2)
     ]
   };
   const axisApproachIndices = { uAxis: 0, vAxis: 0 };
   const signalTransform = new THREE.Object3D();
-  const mastTransform = new THREE.Object3D();
   const lensForward = new THREE.Vector3();
+  const signalRight = new THREE.Vector3();
+  const mastDirection = new THREE.Vector3();
   const lensMatrix = new THREE.Matrix4();
   let signalIndex = 0;
 
@@ -4681,66 +4783,101 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     yaw: number
   ) => {
     const polePosition = uToWorld(intersectionU + offsetU, intersectionV + offsetV);
+    signalRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    mastDirection.copy(signalRight).negate();
+    const acrossRoadOffset = axis === 'uAxis' ? offsetV : offsetU;
+    const acrossRoadDistance = Math.abs(acrossRoadOffset);
+    const mastSpan = Math.min(acrossRoadDistance + 1.5, 14);
+    const poleWorldPosition = new THREE.Vector3(polePosition.x, 0, polePosition.z);
+    const mastCenter = poleWorldPosition.clone()
+      .addScaledVector(mastDirection, mastSpan / 2);
+
     signalTransform.position.set(polePosition.x, 3.675, polePosition.z);
     signalTransform.rotation.set(0, 0, 0);
     signalTransform.scale.set(1, 1, 1);
     signalTransform.updateMatrix();
     signalPoleInstances.setMatrixAt(signalIndex, signalTransform.matrix);
 
-    const roadWidth = axis === 'uAxis'
-      ? (intersectionV === 0 ? AVENUE_WIDTH : GRID_STREET_WIDTH)
-      : (intersectionU === 0 ? AVENUE_WIDTH : GRID_STREET_WIDTH);
-    const crossOffset = axis === 'uAxis' ? offsetV : offsetU;
-    const laneOffset = Math.sign(crossOffset || 1) * Math.min(roadWidth * 0.25, 4.5);
-    const signalPosition = axis === 'uAxis'
-      ? uToWorld(intersectionU + offsetU, intersectionV + laneOffset)
-      : uToWorld(intersectionU + laneOffset, intersectionV + offsetV);
-    const mastDeltaX = signalPosition.x - polePosition.x;
-    const mastDeltaZ = signalPosition.z - polePosition.z;
-    mastTransform.position.set(
-      (signalPosition.x + polePosition.x) / 2,
-      7.27,
-      (signalPosition.z + polePosition.z) / 2
+    signalTransform.position.set(mastCenter.x, 7.35, mastCenter.z);
+    signalTransform.rotation.set(0, 0, 0);
+    signalTransform.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      mastDirection
     );
-    mastTransform.rotation.set(0, Math.atan2(-mastDeltaZ, mastDeltaX), 0);
-    mastTransform.scale.set(Math.hypot(mastDeltaX, mastDeltaZ), 1, 1);
-    mastTransform.updateMatrix();
-    signalMastInstances.setMatrixAt(signalIndex, mastTransform.matrix);
+    signalTransform.scale.set(1, mastSpan, 1);
+    signalTransform.updateMatrix();
+    signalMastArmInstances.setMatrixAt(signalIndex, signalTransform.matrix);
 
-    signalTransform.position.set(signalPosition.x, 6.15, signalPosition.z);
+    const axisIndex = axisApproachIndices[axis]++;
+    const signalHeadDistance = Math.min(acrossRoadDistance - 0.8, mastSpan - 0.8);
+    const signalCenter = poleWorldPosition.clone()
+      .addScaledVector(mastDirection, signalHeadDistance);
+    const signPosition = signalCenter.clone().addScaledVector(signalRight, 2.8);
+    signalTransform.position.set(signPosition.x, 6.15, signPosition.z);
     signalTransform.rotation.y = yaw;
     signalTransform.scale.set(1, 1, 1);
     signalTransform.updateMatrix();
-    signalHeadInstances.setMatrixAt(signalIndex, signalTransform.matrix);
-
-    const axisIndex = axisApproachIndices[axis]++;
-    signalTransform.position.y = 7.27;
-    signalTransform.scale.set(1, 1, 1);
-    signalTransform.updateMatrix();
-    signalHangerInstances.setMatrixAt(signalIndex, signalTransform.matrix);
-
-    signalTransform.position.y = 7.68;
-    signalTransform.scale.set(1, 1, 1);
-    signalTransform.updateMatrix();
     streetSignFrameInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+
+    signalTransform.position.set(signPosition.x, 6.96, signPosition.z);
+    signalTransform.rotation.set(0, 0, 0);
+    signalTransform.scale.set(1, 0.8, 1);
+    signalTransform.updateMatrix();
+    streetSignHangerInstances.setMatrixAt(signalIndex, signalTransform.matrix);
+
+    signalTransform.position.set(signPosition.x, 6.15, signPosition.z);
+    signalTransform.rotation.y = yaw;
+    signalTransform.scale.set(1, 1, 1);
     lensForward.set(0, 0, 0.11).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     signalTransform.position.x += lensForward.x;
     signalTransform.position.z += lensForward.z;
     signalTransform.updateMatrix();
     streetSignPanelInstances[axis].setMatrixAt(axisIndex, signalTransform.matrix);
 
-    lensForward.set(0, 0, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    [0.52, 0, -0.52].forEach((verticalOffset, lampIndex) => {
-      signalTransform.position.set(
-        signalPosition.x + lensForward.x,
-        6.15 + verticalOffset,
-        signalPosition.z + lensForward.z
-      );
+    [-0.38, 0.38].forEach((sideOffset, headIndex) => {
+      const headPosition = signalCenter.clone()
+        .addScaledVector(signalRight, sideOffset);
+      signalTransform.position.set(headPosition.x, 6.15, headPosition.z);
       signalTransform.rotation.y = yaw;
       signalTransform.scale.set(1, 1, 1);
       signalTransform.updateMatrix();
-      lensMatrix.copy(signalTransform.matrix);
-      signalLensInstances[axis][lampIndex].setMatrixAt(axisIndex, lensMatrix);
+      signalHeadInstances.setMatrixAt(signalIndex * 2 + headIndex, signalTransform.matrix);
+
+      signalTransform.position.set(headPosition.x, 7.21, headPosition.z);
+      signalTransform.rotation.set(0, 0, 0);
+      signalTransform.scale.set(1, 0.28, 1);
+      signalTransform.updateMatrix();
+      signalHangerInstances.setMatrixAt(signalIndex * 2 + headIndex, signalTransform.matrix);
+
+      lensForward.set(0, 0, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      [0.52, 0, -0.52].forEach((verticalOffset, lampIndex) => {
+        signalTransform.position.set(
+          headPosition.x + lensForward.x * 1.2,
+          6.15 + verticalOffset + 0.2,
+          headPosition.z + lensForward.z * 1.2
+        );
+        signalTransform.rotation.y = yaw;
+        signalTransform.scale.set(1, 1, 1);
+        signalTransform.updateMatrix();
+        signalVisorInstances.setMatrixAt(
+          signalIndex * 6 + headIndex * 3 + lampIndex,
+          signalTransform.matrix
+        );
+
+        signalTransform.position.set(
+          headPosition.x + lensForward.x,
+          6.15 + verticalOffset,
+          headPosition.z + lensForward.z
+        );
+        signalTransform.rotation.y = yaw;
+        signalTransform.scale.set(1, 1, 1);
+        signalTransform.updateMatrix();
+        lensMatrix.copy(signalTransform.matrix);
+        signalLensInstances[axis][lampIndex].setMatrixAt(
+          axisIndex * 2 + headIndex,
+          lensMatrix
+        );
+      });
     });
 
     signalIndex += 1;
@@ -4760,10 +4897,12 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
 
   [
     signalPoleInstances,
-    signalMastInstances,
+    signalMastArmInstances,
     signalHangerInstances,
     signalHeadInstances,
+    signalVisorInstances,
     streetSignFrameInstances,
+    streetSignHangerInstances,
     ...signalLensInstances.uAxis,
     ...signalLensInstances.vAxis
   ].forEach(instances => {
@@ -4806,9 +4945,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     const yieldSignDistance = ROUNDABOUT_OUTER_R + 2.5;
     const sign = new THREE.Group();
     sign.position.set(
-      Math.sin(angle) * yieldSignDistance - rightX * AVENUE_SIDEWALK_OFFSET,
+      Math.sin(angle) * yieldSignDistance - rightX * ROUNDABOUT_SIDEWALK_OFFSET,
       0,
-      Math.cos(angle) * yieldSignDistance - rightZ * AVENUE_SIDEWALK_OFFSET
+      Math.cos(angle) * yieldSignDistance - rightZ * ROUNDABOUT_SIDEWALK_OFFSET
     );
     sign.rotation.y = angle;
     const post = new THREE.Mesh(
@@ -4831,212 +4970,224 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   // 6. STREET LIGHTS ON SIDEWALKS WITH LUMINAIRES OVER THE ROAD
   // -----------------------------------------------------------------------
   const avenueSidewalkLimit = gridStreets[gridStreets.length - 1] - GRID_STREET_WIDTH / 2;
+  const holidayRows: Array<{ anchors: THREE.Vector3[]; orientation: number }> = [];
+  const addStreetLamp = (
+    lx: number,
+    lz: number,
+    _armDirection: THREE.Vector3,
+    _orientation: number,
+    _addSpotlight: boolean
+  ) => {
+    return new THREE.Vector3(lx, 0, lz);
+  };
+
   avenueAngles.forEach(angle => {
-    for (let p = 0; ROUNDABOUT_OUTER_R + 12 + p * 32 < avenueSidewalkLimit; p++) {
-      const pDist = ROUNDABOUT_OUTER_R + 12 + p * 32;
-      [-AVENUE_LIGHT_POLE_OFFSET, AVENUE_LIGHT_POLE_OFFSET].forEach(sideOffset => {
+    [-AVENUE_LIGHT_POLE_OFFSET, AVENUE_LIGHT_POLE_OFFSET].forEach(sideOffset => {
+      const anchors: THREE.Vector3[] = [];
+      for (let p = 1; ROUNDABOUT_OUTER_R + 12 + p * 24 < avenueSidewalkLimit; p++) {
+        const pDist = ROUNDABOUT_OUTER_R + 12 + p * 24;
         const perpX = Math.cos(angle) * sideOffset;
         const perpZ = -Math.sin(angle) * sideOffset;
         const lx = Math.sin(angle) * pDist + perpX;
         const lz = Math.cos(angle) * pDist + perpZ;
-
-        // Slender Tapered Vertical Mast
-        const mast = new THREE.CylinderGeometry(0.12, 0.20, 7.4, 12);
-        mast.translate(lx, 3.7, lz);
-        poleGeometries.push(mast);
-
-        // Flanged Circular Base Plate
-        const base = new THREE.CylinderGeometry(0.28, 0.32, 0.45, 12);
-        base.translate(lx, 0.25, lz);
-        poleGeometries.push(base);
-
         const armDirection = new THREE.Vector3(
           -Math.sign(sideOffset) * Math.cos(angle),
           0,
           Math.sign(sideOffset) * Math.sin(angle)
         );
-        const armLength = 5.8;
-        const headReach = 5.5;
-        const arm = new THREE.CylinderGeometry(0.08, 0.10, armLength, 8);
-        const armTransform = new THREE.Object3D();
-        armTransform.position.set(
-          lx + armDirection.x * armLength / 2,
-          7.45,
-          lz + armDirection.z * armLength / 2
-        );
-        armTransform.quaternion.setFromUnitVectors(
-          new THREE.Vector3(0, 1, 0),
-          armDirection
-        );
-        armTransform.updateMatrix();
-        arm.applyMatrix4(armTransform.matrix);
-        poleGeometries.push(arm);
+        anchors.push(addStreetLamp(lx, lz, armDirection, angle, p % 2 === 0));
+      }
+    });
+  });
 
-        const hood = new THREE.BoxGeometry(0.48, 0.20, 0.95);
-        hood.rotateY(angle);
-        const headX = lx + armDirection.x * headReach;
-        const headZ = lz + armDirection.z * headReach;
-        hood.translate(headX, 7.6, headZ);
-        poleGeometries.push(hood);
+  const gridLightSideOffset = GRID_SIGNAL_POLE_OFFSET;
+  const gridLampStations = [-160, -96, -32, 32, 96, 160];
+  const uAxisAcross = new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2);
+  const vAxisAcross = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
+  for (const streetCoordinate of gridStreets) {
+    for (const side of [-1, 1] as const) {
+      const uAnchors: THREE.Vector3[] = [];
+      const vAnchors: THREE.Vector3[] = [];
+      gridLampStations.forEach((station, stationIndex) => {
+        const uPoint = uToWorld(station, streetCoordinate + side * gridLightSideOffset);
+        const uArmDirection = uAxisAcross.clone().multiplyScalar(-side);
+        uAnchors.push(addStreetLamp(
+          uPoint.x,
+          uPoint.z,
+          uArmDirection,
+          (3 * Math.PI) / 4,
+          stationIndex % 3 === 1
+        ));
 
-        const lens = new THREE.PlaneGeometry(0.40, 0.85);
-        lens.rotateX(Math.PI / 2);
-        lens.rotateY(angle);
-        lens.translate(headX, 7.49, headZ);
-        lightGeometries.push(lens);
-
-        // Warm Downward Illuminating Light Pool
-        if (p % 4 === 0) {
-          const streetLight = new THREE.SpotLight(0xffe2b5, 75, 38, Math.PI / 4, 0.45, 1.8);
-          streetLight.visible = false;
-          streetLight.position.set(headX, 7.4, headZ);
-          streetLight.target.position.set(
-            headX + armDirection.x * 2,
-            0.08,
-            headZ + armDirection.z * 2
-          );
-          streetSpotLights.push(streetLight);
-
-          if (p % 8 === 0) {
-            const beamDirection = streetLight.position.clone()
-              .sub(streetLight.target.position)
-              .normalize();
-            const beamLength = streetLight.position.distanceTo(streetLight.target.position);
-            const beam = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.08, 2.2, beamLength, 8, 1, true),
-              streetlightBeamMaterial
-            );
-            beam.position.copy(streetLight.position)
-              .add(streetLight.target.position)
-              .multiplyScalar(0.5);
-            beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), beamDirection);
-            beam.renderOrder = 1;
-          }
-        }
+        const vPoint = uToWorld(streetCoordinate + side * gridLightSideOffset, station);
+        const vArmDirection = vAxisAcross.clone().multiplyScalar(-side);
+        vAnchors.push(addStreetLamp(
+          vPoint.x,
+          vPoint.z,
+          vArmDirection,
+          Math.PI / 4,
+          stationIndex % 3 === 1
+        ));
       });
+    }
+  }
 
-      const addZebraCrossing = (
-        centerU: number,
-        centerV: number,
-        axis: 'u' | 'v',
-        side: -1 | 1
-      ) => {
-        const isUAxis = axis === 'u';
-        const centerline = isUAxis ? centerV : centerU;
-        const roadWidth = centerline === 0 ? AVENUE_WIDTH : GRID_STREET_WIDTH;
-        const roadHeight = isUAxis
-          ? (centerV === 0 ? AVENUE_ROAD_Y : GRID_V_ROAD_Y)
-          : (centerU === 0 ? AVENUE_ROAD_Y : GRID_U_ROAD_Y);
-        const markingHeight = roadHeight + 0.025;
-        const stripeCount = roadWidth > GRID_STREET_WIDTH ? 14 : 8;
-        const roadAngle = isUAxis ? (3 * Math.PI) / 4 : Math.PI / 4;
-        for (let stripe = 0; stripe < stripeCount; stripe += 1) {
-          const offset = (stripe / (stripeCount - 1) - 0.5) * (roadWidth - 2);
-          const point = isUAxis
-            ? uToWorld(centerU + side * 7.5, centerV + offset)
-            : uToWorld(centerU + offset, centerV + side * 7.5);
-          const bar = new THREE.PlaneGeometry(0.55, 2.2);
-          bar.rotateX(-Math.PI / 2);
-          bar.rotateY(roadAngle);
-          bar.translate(point.x, markingHeight, point.z);
-          whitePaintGeometries.push(bar);
-        }
+  const wirePositions: number[] = [];
+  const holidayBulbTransforms: THREE.Matrix4[] = [];
+  const streetHolidayBulbColors: THREE.Color[] = [];
+  const wreathTransforms: THREE.Matrix4[] = [];
+  const bowTransforms: THREE.Matrix4[] = [];
+  const decorationTransform = new THREE.Object3D();
+  const festiveColors = [0xff355e, 0x39f2a0, 0xffd166, 0x50c8ff]
+    .map(color => new THREE.Color(color));
+  holidayRows.forEach(({ anchors, orientation }) => {
+    for (let anchorIndex = 0; anchorIndex < anchors.length; anchorIndex += 1) {
+      if (anchorIndex % 2 === 1) {
+        const anchor = anchors[anchorIndex];
+        decorationTransform.position.set(anchor.x, 4.45, anchor.z);
+        decorationTransform.rotation.set(0, orientation, 0);
+        decorationTransform.scale.set(1, 1, 1);
+        decorationTransform.updateMatrix();
+        wreathTransforms.push(decorationTransform.matrix.clone());
 
-        const stopPoint = isUAxis
-          ? uToWorld(centerU + side * 4.6, centerV)
-          : uToWorld(centerU, centerV + side * 4.6);
-        const stopBar = new THREE.PlaneGeometry(roadWidth - 1, 0.3);
-        stopBar.rotateX(-Math.PI / 2);
-        stopBar.rotateY(roadAngle);
-        stopBar.translate(stopPoint.x, markingHeight, stopPoint.z);
-        whitePaintGeometries.push(stopBar);
-      };
+        [-1, 1].forEach(side => {
+          const bowOffset = new THREE.Vector3(side * 0.13, 0.34, 0.12)
+            .applyAxisAngle(new THREE.Vector3(0, 1, 0), orientation);
+          decorationTransform.position.set(
+            anchor.x + bowOffset.x,
+            4.45 + bowOffset.y,
+            anchor.z + bowOffset.z
+          );
+          decorationTransform.rotation.set(0, orientation, side * 0.65);
+          decorationTransform.scale.set(1, 1, 1);
+          decorationTransform.updateMatrix();
+          bowTransforms.push(decorationTransform.matrix.clone());
+        });
+      }
 
-      for (const u of intersectionOffsets) {
-        for (const v of intersectionOffsets) {
-          if (u === 0 && v === 0) continue;
-          addZebraCrossing(u, v, 'u', -1);
-          addZebraCrossing(u, v, 'u', 1);
-          addZebraCrossing(u, v, 'v', -1);
-          addZebraCrossing(u, v, 'v', 1);
-        }
+      if (anchorIndex === anchors.length - 1) continue;
+      const start = anchors[anchorIndex];
+      const end = anchors[anchorIndex + 1];
+      const pointOnWire = (t: number) => new THREE.Vector3(
+        THREE.MathUtils.lerp(start.x, end.x, t),
+        7.1 - 0.78 * 4 * t * (1 - t),
+        THREE.MathUtils.lerp(start.z, end.z, t)
+      );
+      let previousPoint = pointOnWire(0);
+      for (let segment = 1; segment <= 8; segment += 1) {
+        const nextPoint = pointOnWire(segment / 8);
+        wirePositions.push(
+          previousPoint.x, previousPoint.y, previousPoint.z,
+          nextPoint.x, nextPoint.y, nextPoint.z
+        );
+        previousPoint = nextPoint;
+      }
+      for (let bulb = 1; bulb <= 8; bulb += 1) {
+        const t = bulb / 9;
+        const point = pointOnWire(t);
+        decorationTransform.position.copy(point);
+        decorationTransform.scale.setScalar(0.35);
+        decorationTransform.rotation.set(0, 0, 0);
+        decorationTransform.updateMatrix();
+        holidayBulbTransforms.push(decorationTransform.matrix.clone());
+        streetHolidayBulbColors.push(festiveColors[(anchorIndex + bulb) % festiveColors.length]);
       }
     }
   });
 
-  // Perimeter poles stay on the sidewalk and extend inward over the roundabout.
-  for (let i = 0; i < 8; i++) {
-    const theta = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const radialX = Math.cos(theta);
-    const radialZ = Math.sin(theta);
-    const avenueAngle = avenueAngles.reduce((nearest, candidate) => {
-      const candidateAlong = Math.abs(radialX * Math.sin(candidate) + radialZ * Math.cos(candidate));
-      const nearestAlong = Math.abs(radialX * Math.sin(nearest) + radialZ * Math.cos(nearest));
-      return candidateAlong > nearestAlong ? candidate : nearest;
-    }, avenueAngles[0]);
-    const avenueX = Math.sin(avenueAngle);
-    const avenueZ = Math.cos(avenueAngle);
-    const sidewalkX = Math.cos(avenueAngle);
-    const sidewalkZ = -Math.sin(avenueAngle);
-    const sideSign = Math.sign(radialX * sidewalkX + radialZ * sidewalkZ);
-    const sideOffset = sideSign * AVENUE_LIGHT_POLE_OFFSET;
-    const alongDistance = ROUNDABOUT_OUTER_R - 2;
-    const lx = avenueX * alongDistance + sidewalkX * sideOffset;
-    const lz = avenueZ * alongDistance + sidewalkZ * sideOffset;
-
-    const mast = new THREE.CylinderGeometry(0.12, 0.20, 7.2, 12);
-    mast.translate(lx, 3.6, lz);
-    poleGeometries.push(mast);
-
-    const base = new THREE.CylinderGeometry(0.28, 0.32, 0.45, 12);
-    base.translate(lx, 0.25, lz);
-    poleGeometries.push(base);
-
-    const armDirection = new THREE.Vector3(
-      -sideSign * sidewalkX,
-      0,
-      -sideSign * sidewalkZ
+  if (wirePositions.length > 0) {
+    const holidayWireGeometry = new THREE.BufferGeometry();
+    holidayWireGeometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(wirePositions, 3)
     );
-    const armLength = 5.8;
-    const headReach = 5.5;
-    const arm = new THREE.CylinderGeometry(0.08, 0.10, armLength, 8);
-    const armTransform = new THREE.Object3D();
-    armTransform.position.set(
-      lx + armDirection.x * armLength / 2,
-      7.3,
-      lz + armDirection.z * armLength / 2
+    const holidayWires = new THREE.LineSegments(
+      holidayWireGeometry,
+      new THREE.LineBasicMaterial({ color: 0x273b3b })
     );
-    armTransform.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      armDirection
+    cityGroup.add(holidayWires);
+  }
+
+  if (holidayBulbTransforms.length > 0) {
+    const holidayBulbs = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.12, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      holidayBulbTransforms.length
     );
-    armTransform.updateMatrix();
-    arm.applyMatrix4(armTransform.matrix);
-    poleGeometries.push(arm);
+    holidayBulbTransforms.forEach((matrix, index) => {
+      holidayBulbs.setMatrixAt(index, matrix);
+      holidayBulbs.setColorAt(index, streetHolidayBulbColors[index]);
+    });
+    holidayBulbs.instanceMatrix.needsUpdate = true;
+    if (holidayBulbs.instanceColor) holidayBulbs.instanceColor.needsUpdate = true;
+    cityGroup.add(holidayBulbs);
+  }
 
-    const headX = lx + armDirection.x * headReach;
-    const headZ = lz + armDirection.z * headReach;
-
-    const hood = new THREE.BoxGeometry(0.46, 0.18, 0.90);
-    hood.rotateY(avenueAngle);
-    hood.translate(headX, 7.3, headZ);
-    poleGeometries.push(hood);
-
-    const lens = new THREE.PlaneGeometry(0.38, 0.78);
-    lens.rotateX(Math.PI / 2);
-    lens.rotateY(avenueAngle);
-    lens.translate(headX, 7.2, headZ);
-    lightGeometries.push(lens);
-
-    const rLight = new THREE.SpotLight(0xffe2b5, 75, 36, Math.PI / 4, 0.45, 1.8);
-    rLight.visible = false;
-    rLight.position.set(headX, 7.2, headZ);
-    rLight.target.position.set(
-      headX + armDirection.x * 4,
-      0.08,
-      headZ + armDirection.z * 4
+  if (wreathTransforms.length > 0) {
+    const wreaths = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(0.34, 0.07, 6, 16),
+      new THREE.MeshStandardMaterial({ color: 0x176b3d, roughness: 0.72 }),
+      wreathTransforms.length
     );
-    streetSpotLights.push(rLight);
+    wreathTransforms.forEach((matrix, index) => wreaths.setMatrixAt(index, matrix));
+    wreaths.instanceMatrix.needsUpdate = true;
+    cityGroup.add(wreaths);
+
+    const bows = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(0.13, 0.045, 6, 8),
+      new THREE.MeshBasicMaterial({ color: 0xe52e4d, toneMapped: false }),
+      bowTransforms.length
+    );
+    bowTransforms.forEach((matrix, index) => bows.setMatrixAt(index, matrix));
+    bows.instanceMatrix.needsUpdate = true;
+    cityGroup.add(bows);
+  }
+
+  const addZebraCrossing = (
+    centerU: number,
+    centerV: number,
+    axis: 'u' | 'v',
+    side: -1 | 1
+  ) => {
+    const isUAxis = axis === 'u';
+    const centerline = isUAxis ? centerV : centerU;
+    const roadWidth = centerline === 0 ? AVENUE_WIDTH : GRID_STREET_WIDTH;
+    const roadHeight = isUAxis
+      ? (centerV === 0 ? AVENUE_ROAD_Y : GRID_V_ROAD_Y)
+      : (centerU === 0 ? AVENUE_ROAD_Y : GRID_U_ROAD_Y);
+    const markingHeight = roadHeight + 0.025;
+    const stripeCount = roadWidth > GRID_STREET_WIDTH ? 14 : 8;
+    const roadAngle = isUAxis ? (3 * Math.PI) / 4 : Math.PI / 4;
+    for (let stripe = 0; stripe < stripeCount; stripe += 1) {
+      const offset = (stripe / (stripeCount - 1) - 0.5) * (roadWidth - 2);
+      const point = isUAxis
+        ? uToWorld(centerU + side * 7.5, centerV + offset)
+        : uToWorld(centerU + offset, centerV + side * 7.5);
+      const bar = new THREE.PlaneGeometry(0.55, 2.2);
+      bar.rotateX(-Math.PI / 2);
+      bar.rotateY(roadAngle);
+      bar.translate(point.x, markingHeight, point.z);
+      whitePaintGeometries.push(bar);
+    }
+
+    const stopPoint = isUAxis
+      ? uToWorld(centerU + side * 4.6, centerV)
+      : uToWorld(centerU, centerV + side * 4.6);
+    const stopBar = new THREE.PlaneGeometry(roadWidth - 1, 0.3);
+    stopBar.rotateX(-Math.PI / 2);
+    stopBar.rotateY(roadAngle);
+    stopBar.translate(stopPoint.x, markingHeight, stopPoint.z);
+    whitePaintGeometries.push(stopBar);
+  };
+
+  for (const u of intersectionOffsets) {
+    for (const v of intersectionOffsets) {
+      if (u === 0 && v === 0) continue;
+      addZebraCrossing(u, v, 'u', -1);
+      addZebraCrossing(u, v, 'u', 1);
+      addZebraCrossing(u, v, 'v', -1);
+      addZebraCrossing(u, v, 'v', 1);
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -5096,7 +5247,8 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   addInteriorInstances('Highrise_Interior_Screens', interiorScreenMatrices, interiorScreenMaterial);
   addInteriorInstances('Highrise_Interior_Ceiling_Lights', interiorLightMatrices, interiorLightMaterial);
 
-  addMergedMesh(asphaltGeometries, asphaltMaterial, false, true);
+  asphaltGeometries.forEach(applyAsphaltPlanarUvs);
+  addMergedMesh(asphaltGeometries, asphaltMaterial, false, false);
   const puddleCapacity = GRAPHICS_PRESETS.high.puddleCount;
   const puddleGeometry = new THREE.CircleGeometry(1, 16);
   puddleGeometry.rotateX(-Math.PI / 2);
@@ -5136,23 +5288,17 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   puddles.count = GRAPHICS_PRESETS[quality].puddleCount;
   puddles.visible = false;
   cityGroup.add(puddles);
-  addMergedMesh(concreteGeometries, concreteMaterial, false, true);
-  addMergedMesh(curbGeometries, curbMaterial, true, true);
+  concreteGeometries.forEach(applyWorldPlanarUvs);
+  curbGeometries.forEach(applyWorldPlanarUvs);
+  addMergedMesh(concreteGeometries, concreteMaterial, false, false);
+  addMergedMesh(curbGeometries, curbMaterial, false, false);
   addMergedMesh(tactileGeometries, tactilePaverMaterial, false, true);
   addMergedMesh(manholeGeometries, manholeMaterial, false, true);
   addMergedMesh(parcelGeometries, parcelMaterial, false, true);
   addMergedMesh(whitePaintGeometries, whitePaintMaterial, false, true);
   addMergedMesh(yellowPaintGeometries, yellowPaintMaterial, false, true);
   addMergedMesh(stainlessGeometries, stainlessSteelMaterial, true, true);
-  const glazedFacadeMesh = addMergedMesh(bldgGlassGeometries, bldgGlassMaterial, true, true);
-  if (glazedFacadeMesh) {
-    const windowPanes = new THREE.Mesh(glazedFacadeMesh.geometry, bldgWindowPaneMaterial);
-    windowPanes.name = 'Highrise_Transparent_Window_Panes';
-    windowPanes.renderOrder = 2;
-    windowPanes.castShadow = false;
-    windowPanes.receiveShadow = false;
-    cityGroup.add(windowPanes);
-  }
+  addMergedMesh(bldgGlassGeometries, bldgGlassMaterial, true, true);
   addMergedMesh(bldgDarkGeometries, bldgCladdingMaterial, true, true);
   addMergedMesh(bldgConcreteGeometries, bldgConcreteMaterial, true, true);
   addMergedMesh(bldgBalconyPlantGeometries, bldgBalconyPlantMaterial, false, false);
@@ -5215,7 +5361,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   bridgeGeometry.setIndex(bridgeIndices);
   bridgeGeometry.computeVertexNormals();
   const bridgeDeck = new THREE.Mesh(bridgeGeometry, asphaltMaterial);
-  bridgeDeck.receiveShadow = true;
+  bridgeDeck.receiveShadow = false;
   scene.add(bridgeDeck);
 
   const addBridgeMarkings = (
@@ -5537,8 +5683,12 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     halfDepth: obstacle.halfDepth,
     rotationY: obstacle.rotationY
   })));
+  walkableSurfaces.push(...walkableSurfaces.map(surface => ({
+    ...surface,
+    x: bridge.axisX * mirrorDistance - surface.x,
+    z: bridge.axisZ * mirrorDistance - surface.z
+  })));
 
-  const parkingLaneOffset = AVENUE_HALF + 2.2;
   const vehicleSpecs: Array<{
     label: string;
     color: number;
@@ -5547,11 +5697,11 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     side: number;
     angle: number;
   }> = [
-    { label: 'Civic Sedan', color: 0x14b8a6, profile: 'sedan', distance: 29, side: -parkingLaneOffset, angle: Math.PI / 4 },
-    { label: 'Neon GT Sports Car', color: 0xd946ef, profile: 'sports', distance: 86, side: parkingLaneOffset, angle: (3 * Math.PI) / 4 },
-    { label: 'Foundry Semi', color: 0x64748b, profile: 'semi', distance: 150, side: parkingLaneOffset, angle: (3 * Math.PI) / 4 },
-    { label: 'Pulse Motorcycle', color: 0xf97316, profile: 'motorcycle', distance: 150, side: parkingLaneOffset, angle: (5 * Math.PI) / 4 },
-    { label: 'Can-Am Trail Runner', color: 0x84cc16, profile: 'canAm', distance: 150, side: parkingLaneOffset, angle: (7 * Math.PI) / 4 }
+    { label: 'Civic Sedan', color: 0x14b8a6, profile: 'sedan', distance: 29, side: -PARKING_LANE_OFFSET, angle: Math.PI / 4 },
+    { label: 'Neon GT Sports Car', color: 0xd946ef, profile: 'sports', distance: 86, side: PARKING_LANE_OFFSET, angle: (3 * Math.PI) / 4 },
+    { label: 'Foundry Semi', color: 0x64748b, profile: 'semi', distance: 150, side: PARKING_LANE_OFFSET, angle: (3 * Math.PI) / 4 },
+    { label: 'Pulse Motorcycle', color: 0xf97316, profile: 'motorcycle', distance: 150, side: PARKING_LANE_OFFSET, angle: (5 * Math.PI) / 4 },
+    { label: 'Can-Am Trail Runner', color: 0x84cc16, profile: 'canAm', distance: 150, side: PARKING_LANE_OFFSET, angle: (7 * Math.PI) / 4 }
   ];
   vehicleSpecs.forEach(spec => {
     const vehicle = createDriveableVehicle(spec.label, spec.color, spec.profile);
@@ -5564,14 +5714,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     vehicle.group.rotation.y = heading;
 
     const parkingLength = vehicle.length + 1.4;
-    const parkingSurface = new THREE.PlaneGeometry(3.6, parkingLength);
-    parkingSurface.rotateX(-Math.PI / 2);
-    parkingSurface.rotateY(heading);
-    parkingSurface.translate(position.x, AVENUE_ROAD_Y + 0.004, position.z);
-    const parkingPad = new THREE.Mesh(parkingSurface, asphaltMaterial);
-    parkingPad.receiveShadow = true;
-    cityGroup.add(parkingPad);
-
     const acrossX = Math.cos(heading);
     const acrossZ = -Math.sin(heading);
     [-1, 1].forEach(side => {
@@ -5580,9 +5722,9 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
         whitePaintMaterial
       );
       bayLine.position.set(
-        position.x + acrossX * side * 1.72,
+        position.x + acrossX * side * (PARKING_BAY_HALF_WIDTH - 0.08),
         AVENUE_ROAD_Y + 0.025,
-        position.z + acrossZ * side * 1.72
+        position.z + acrossZ * side * (PARKING_BAY_HALF_WIDTH - 0.08)
       );
       bayLine.rotation.y = heading;
       cityGroup.add(bayLine);
@@ -5775,7 +5917,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     streetLightLimit: GRAPHICS_PRESETS[quality].streetLightCount,
     lastStreetLightUpdate: Number.NEGATIVE_INFINITY,
     trafficSignals,
-    buildingWindowMaterial: bldgWindowPaneMaterial,
     buildingFacadeMaterial: bldgGlassMaterial,
     buildingCladdingMaterial: bldgCladdingMaterial,
     puddles,
@@ -5790,6 +5931,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     weatherParticleCount,
     vehicles,
     collisionObstacles,
+    walkableSurfaces,
     galleryArtworkGroup,
     galleryInterior: {
       x: galleryWorldPosition.x,
@@ -5846,12 +5988,10 @@ export function updateCityAnimation(
   handles.holidayTreeLights.forEach(({ light, baseIntensity }) => {
     light.intensity = baseIntensity * treeLightFactor;
   });
-  handles.buildingWindowMaterial.emissiveIntensity =
-    0.3 + Math.pow(1 - environment.daylight, 1.4) * 2.1;
   handles.buildingFacadeMaterial.emissiveIntensity =
-    0.15 + environment.daylight * 0.65 + environment.cloudCover * 0.3;
+    0.18 + Math.pow(1 - environment.daylight, 1.4) * 2.8;
   handles.buildingCladdingMaterial.emissiveIntensity =
-    0.08 + environment.daylight * 0.36 + environment.cloudCover * 0.2;
+    0.04 + (1 - environment.daylight) * 0.42 + environment.cloudCover * 0.08;
   if (handles.gatGroup) handles.gatGroup.visible = !environment.holidaySeason;
   handles.deciduousCanopy.visible = environment.season !== 'winter';
   handles.flowerInstances.forEach(instance => {

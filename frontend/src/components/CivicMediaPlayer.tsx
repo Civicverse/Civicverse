@@ -15,6 +15,7 @@ import {
   Flame, 
   Newspaper, 
   MessageSquare, 
+  Repeat2,
   Smile, 
   ChevronUp, 
   ChevronDown, 
@@ -246,16 +247,17 @@ export const CivicMediaPlayer: React.FC = () => {
       const saved = localStorage.getItem('civicverse_foyer_fm_scale_v2');
       if (saved) {
         const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= 35 && parsed <= 140) return parsed;
+        if (!isNaN(parsed) && parsed >= 35 && parsed <= 140) return Math.min(parsed, 100);
       }
     } catch {}
     return 85;
   });
 
   const handleUpdateScale = (val: number) => {
-    setScalePercent(val);
+    const nextScale = Math.min(100, Math.max(40, val));
+    setScalePercent(nextScale);
     try {
-      localStorage.setItem('civicverse_foyer_fm_scale_v2', val.toString());
+      localStorage.setItem('civicverse_foyer_fm_scale_v2', nextScale.toString());
     } catch {}
   };
 
@@ -636,48 +638,55 @@ export const CivicMediaPlayer: React.FC = () => {
         <div 
           onClick={() => setIsMinimized(false)}
           style={{ top: dockPosition.top, right: dockPosition.right }}
-          className="fixed z-40 bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.9)] cursor-pointer hover:scale-105 transition-transform"
+          className="fixed z-40 bg-[linear-gradient(135deg,#102b38,#07111b)] border border-cyan-200/40 rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_0_18px_rgba(34,211,238,0.22),inset_0_1px_0_rgba(255,255,255,0.12)] cursor-pointer hover:border-cyan-100/70 hover:shadow-[0_0_24px_rgba(34,211,238,0.35)] transition-all"
           title="Restore Godot Mixmaster (Foyer FM Console)"
         >
-          <div className="w-5 h-5 rounded-full bg-[#0b1a1f] border border-[#5a6066] flex items-center justify-center">
+          <div className="w-5 h-5 rounded-full bg-[#0b1a1f] border border-cyan-200/30 flex items-center justify-center">
             <Radio className={`w-3 h-3 ${isPlaying ? 'text-[#6ee8e9] animate-pulse' : 'text-[#c9d0d6]'}`} />
           </div>
-          <span className="font-mono text-xs font-black text-[#14181c] tracking-wider">
+          <span className="font-mono text-xs font-black text-cyan-100 tracking-wider">
             FOYER FM
           </span>
-          <span className="text-[10px] text-[#3a3f44] font-mono">[{liveClock}]</span>
-          <ChevronUp className="w-3.5 h-3.5 text-[#3a3f44]" />
+          <span className="text-[10px] text-cyan-100/60 font-mono">[{liveClock}]</span>
+          <ChevronUp className="w-3.5 h-3.5 text-cyan-200" />
         </div>
       ) : (
 
         /* ======================================================== */
-        /* FULL GODOT MIXMASTER (FOYER FM) HUD CONSOLE              */
-        /* 1:1 High-End Render Replica matching webp visual concept */
+        /* COMPACT FOYER FM CONSOLE                                */
         /* ======================================================== */
         <div 
           className="fixed z-40 pointer-events-auto select-none transition-transform"
           style={{
-            bottom: '36px', // Raised ~0.25in per user request
-            right: '48px', // Shifted left per instructions
+            top: '56px',
+            right: '16px',
+            width: 'min(460px, calc(100vw - 24px))',
+            height: 'min(660px, calc(100dvh - 72px))',
             transform: `scale(${scalePercent / 100})`,
-            transformOrigin: 'bottom right'
+            transformOrigin: 'top right'
           }}
         >
-          {/* Main 430px Circular Chassis Container */}
-          <div className="relative w-[430px] h-[430px] flex items-center justify-center drop-shadow-[0_18px_36px_rgba(0,0,0,0.6)] max-sm:scale-[0.8] max-sm:origin-bottom-right">
+          <div className="relative h-full w-full overflow-hidden rounded-2xl border border-cyan-200/35 bg-[linear-gradient(145deg,#142840_0%,#07111b_45%,#050911_100%)] shadow-[0_20px_60px_rgba(0,0,0,0.7),0_0_42px_rgba(34,211,238,0.2),inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-xl">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-0 z-40 h-px bg-gradient-to-r from-transparent via-cyan-100 to-transparent shadow-[0_0_12px_rgba(103,232,249,.9)]" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-11 left-0 z-20 w-px bg-gradient-to-b from-transparent via-cyan-300/35 to-transparent" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-11 right-0 z-20 w-px bg-gradient-to-b from-transparent via-fuchsia-300/25 to-transparent" />
+            <div aria-hidden="true" className="pointer-events-none absolute left-2 top-2 z-40 h-3 w-3 border-l-2 border-t-2 border-cyan-100/55" />
+            <div aria-hidden="true" className="pointer-events-none absolute right-2 top-2 z-40 h-3 w-3 border-r-2 border-t-2 border-fuchsia-200/50" />
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 z-40 h-3 w-3 border-b-2 border-l-2 border-fuchsia-200/40" />
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 z-40 h-3 w-3 border-b-2 border-r-2 border-cyan-100/55" />
             
             {/* ---------------------------------------------------- */}
             {/* LAYER A: OUTER SEGMENTED CHAMFERED WHITE ARMOR RING  */}
             {/* ---------------------------------------------------- */}
             <div 
-              className="absolute inset-0 rounded-full border border-[#5a6066] shadow-[0_12px_30px_rgba(0,0,0,0.55),inset_0_2px_3px_rgba(255,255,255,0.85),inset_0_-4px_8px_rgba(0,0,0,0.35)]"
+              className="hidden"
               style={{
                 background: 'conic-gradient(from 210deg at 50% 50%, #8b9197 0%, #e9ecee 12%, #b4babf 24%, #f4f6f7 38%, #9aa0a6 52%, #dfe3e6 66%, #858b91 80%, #d5d9dc 92%, #8b9197 100%)'
               }}
             />
 
             {/* Futuristic Panel Seams / Hard-Surface Radial Grooves */}
-            <div className="absolute inset-0 rounded-full pointer-events-none overflow-hidden">
+            <div className="hidden">
               {/* Radial panel seam notches matching render */}
               <div className="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-6 bg-[#4d5359]/70" />
               <div className="absolute top-10 right-16 w-0.5 h-6 bg-[#4d5359]/70 transform rotate-35" />
@@ -697,7 +706,7 @@ export const CivicMediaPlayer: React.FC = () => {
             </div>
 
             {/* Bottom-Left Pod Docking Clamp */}
-            <div className="absolute -bottom-1 left-9 w-20 h-6 rounded bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.9)] transform -rotate-25 z-10 flex items-center justify-between px-1.5">
+            <div className="hidden">
               <span className="w-1.5 h-1.5 rounded-full bg-[#3a3f44] border border-[#7c838a] flex items-center justify-center text-[5px] text-[#e9ecee] font-mono">+</span>
               <div className="h-3 w-8 border-x border-[#7c838a] bg-black/[0.08]" />
               <span className="w-1.5 h-1.5 rounded-full bg-[#3a3f44] border border-[#7c838a] flex items-center justify-center text-[5px] text-[#e9ecee] font-mono">+</span>
@@ -707,7 +716,7 @@ export const CivicMediaPlayer: React.FC = () => {
             {/* LAYER B: RADIAL BLUE-STEEL ROTOR SEGMENTS            */}
             {/* Raised alternating alloy vanes from the reference    */}
             {/* ---------------------------------------------------- */}
-            <div className="absolute inset-5 rounded-full border border-[#2a2e32] bg-gradient-to-b from-[#3a3f44] to-[#1d2024] shadow-[inset_0_2px_6px_rgba(0,0,0,0.6)] flex items-center justify-center overflow-hidden">
+            <div className="hidden">
               {[...Array(24)].map((_, i) => (
                 <div
                   key={i}
@@ -725,7 +734,7 @@ export const CivicMediaPlayer: React.FC = () => {
             {/* Multi-stop anisotropic conic gradient reflections    */}
             {/* ---------------------------------------------------- */}
             <div 
-              className="absolute inset-9 rounded-full border border-[#4d5359] shadow-[inset_0_3px_8px_rgba(0,0,0,0.5),inset_0_-2px_4px_rgba(255,255,255,0.7),0_0_18px_rgba(0,0,0,0.5)]"
+              className="hidden"
               style={{
                 background: 'linear-gradient(180deg, #0f2a30, #081014)'
               }}
@@ -737,19 +746,85 @@ export const CivicMediaPlayer: React.FC = () => {
               <div className="absolute right-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#2a2e32]" />
             </div>
 
+            <header className="absolute inset-x-0 top-0 z-30 flex h-11 items-center justify-between border-b border-cyan-200/20 bg-[linear-gradient(90deg,rgba(8,24,39,.98),rgba(8,12,25,.98))] px-3 shadow-[0_4px_18px_rgba(0,0,0,0.35)]">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-300/10 text-cyan-200">
+                  <Radio className={`h-4 w-4 ${isPlaying ? 'animate-pulse' : ''}`} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-100">CIVIC DECK <span className="text-fuchsia-300">/</span> FOYER FM</p>
+                  <p className="truncate text-[9px] text-slate-400">{isPlaying ? metadata.title : currentStation.name}</p>
+                </div>
+              </div>
+              <div className="ml-2 flex shrink-0 items-center gap-2">
+                <span className="hidden items-center gap-1 rounded-md border border-emerald-300/20 bg-emerald-300/[0.06] px-1.5 py-1 text-[7px] font-mono font-bold tracking-wider text-emerald-200 sm:flex">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7]" />
+                  LINK ACTIVE
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMinimized(true)}
+                  className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-cyan-200/15 bg-white/[0.05] px-2 text-[9px] font-bold text-slate-300 transition hover:border-cyan-200/50 hover:bg-cyan-300/10 hover:text-white"
+                  title="Minimize Foyer FM"
+                  aria-label="Minimize Foyer FM"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>MIN</span>
+                </button>
+              </div>
+            </header>
+
+            <nav aria-label="Foyer console sections" className="absolute inset-x-2 top-12 z-30 grid grid-cols-4 gap-1.5">
+              {([
+                ['minimap', 'MAP', Compass],
+                ['citizens', 'PEOPLE', Users],
+                ['feeds', 'FEEDS', Newspaper],
+                ['civicwatch', 'WATCH', Play],
+                ['godseye', 'GOD’S EYE', Navigation],
+                ['proximity', 'CHAT', MessageSquare],
+                ['emojis', 'EMOJIS', Smile],
+                ['settings', 'SETTINGS', Settings]
+              ] as const).map(([tab, label, Icon]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  aria-pressed={activeTab === tab}
+                  className={`flex min-w-0 items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[9px] font-black tracking-wide transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 ${
+                    activeTab === tab
+                      ? 'border-cyan-200/60 bg-[linear-gradient(135deg,rgba(34,211,238,.18),rgba(168,85,247,.12))] text-cyan-100 shadow-[inset_0_0_12px_rgba(34,211,238,0.14),0_0_12px_rgba(34,211,238,0.08)]'
+                      : 'border-white/10 bg-[#07111b]/80 text-slate-400 hover:border-cyan-200/25 hover:bg-cyan-300/[0.06] hover:text-white'
+                  }`}
+                  title={label}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </nav>
+
+            <div aria-label={`Civic Deck ${activeTab} module, ${isPlaying ? 'stream active' : 'stream on standby'}`} className="absolute inset-x-3 top-[7.75rem] z-20 flex h-4 items-center justify-between border-y border-cyan-200/10 bg-[#07111b]/85 px-2 font-mono text-[7px] uppercase tracking-[0.16em] text-cyan-100/65">
+              <span className="flex items-center gap-1.5">
+                <span className="h-1 w-1 animate-pulse rounded-full bg-cyan-200 shadow-[0_0_6px_#67e8f9]" />
+                CIVIC OS <span className="text-fuchsia-300/80">//</span> {activeTab}
+              </span>
+              <span className="hidden text-slate-400 sm:inline">{liveClock}</span>
+              <span className={isPlaying ? 'text-emerald-300' : 'text-slate-500'}>{isPlaying ? 'STREAM ACTIVE' : 'STANDBY'}</span>
+            </div>
+
             {/* ---------------------------------------------------- */}
-            {/* LAYER D: CENTRAL DIGITAL LCD SCREEN MONITOR          */}
+            {/* MAIN DIGITAL DISPLAY                                 */}
             {/* ---------------------------------------------------- */}
-            <div className="absolute inset-10 rounded-full bg-gradient-to-b from-[#0b1a1f] to-[#060a0e] border border-[#2a2e32] shadow-[inset_0_3px_10px_rgba(0,0,0,0.8)] flex items-center justify-center p-2 text-white overflow-hidden z-10 font-sans">
+            <div className="absolute inset-0 rounded-2xl bg-gradient-to-b from-[#0b1a1f] to-[#060a0e] border border-white/[0.08] shadow-[inset_0_3px_10px_rgba(0,0,0,0.35)] flex items-center justify-center p-2 text-white overflow-hidden z-10 font-sans">
               
               {/* Glass Glare & Scanline Texture Overlay */}
-              <div className="absolute inset-0 bg-gradient-to-br from-white/[0.05] via-transparent to-transparent pointer-events-none" />
-              <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:100%_3px] pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-br from-cyan-100/[0.04] via-transparent to-fuchsia-400/[0.03] pointer-events-none" />
+              <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.018)_1px,transparent_1px)] bg-[size:100%_3px] pointer-events-none" />
 
               {/* ---------------------------------------------------- */}
               {/* Full circular display. Controls stay on the outside. */}
               {/* ---------------------------------------------------- */}
-              <div className="absolute inset-2 z-10 flex overflow-hidden rounded-full bg-[#060a0e]/90">
+              <div className="absolute inset-x-2 top-[9rem] bottom-[6.5rem] z-10 flex overflow-hidden rounded-xl border border-cyan-200/20 bg-[radial-gradient(ellipse_at_50%_0%,rgba(34,211,238,.055),transparent_58%),linear-gradient(160deg,rgba(4,11,20,.96),rgba(7,15,25,.98))] shadow-[inset_0_0_30px_rgba(34,211,238,0.05),0_0_18px_rgba(34,211,238,0.06)]">
                 
                 {/* Main Content Pane */}
                 <div className="flex-1 flex flex-col overflow-hidden">
@@ -922,7 +997,7 @@ export const CivicMediaPlayer: React.FC = () => {
                             <input
                               type="range"
                               min="40"
-                              max="130"
+                              max="100"
                               step="5"
                               value={scalePercent}
                               onChange={e => handleUpdateScale(parseInt(e.target.value, 10))}
@@ -1010,12 +1085,53 @@ export const CivicMediaPlayer: React.FC = () => {
 
             </div>
 
-            {/* ---------------------------------------------------- */}
-            {/* LAYER E: HIGH-END LEFT TRANSPORT POD (Items 1-10)    */}
-            {/* Exactly matches controller docked to circular bezel */}
-            {/* ---------------------------------------------------- */}
+            {/* Integrated transport controls */}
+            <div className="absolute inset-x-2 bottom-2 z-30 rounded-xl border border-cyan-200/25 bg-[linear-gradient(180deg,rgba(17,38,57,.98),rgba(5,12,22,.99))] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_8px_18px_rgba(0,0,0,0.5)]">
+            <div className="mb-1.5 flex items-center justify-between border-b border-cyan-100/10 px-1 pb-1 font-mono text-[7px] uppercase tracking-[0.18em] text-slate-500">
+              <span className="flex items-center gap-1"><span className="h-px w-3 bg-cyan-300/70" /> TRANSPORT DECK</span>
+              <span>FM / AUDIO I/O</span>
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('music'); setShowStationDrawer(true); }}
+                className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-cyan-200/25 bg-[linear-gradient(145deg,rgba(34,211,238,.18),rgba(34,211,238,.04))] px-1 py-1.5 text-[8px] font-bold text-cyan-100 shadow-[inset_0_1px_0_rgba(255,255,255,.07)] transition hover:border-cyan-100/60 hover:bg-cyan-300/20"
+                title="Open station directory"
+                aria-label="Open station directory"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span className="truncate">STATIONS</span>
+              </button>
+              <button type="button" onClick={() => stepPreset(-1)} className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 text-[8px] font-bold text-slate-300 transition hover:border-cyan-200/30 hover:bg-cyan-300/[0.08] hover:text-white" title="Previous station preset" aria-label="Previous station preset">
+                <SkipBack className="h-3.5 w-3.5" /><span>PREV</span>
+              </button>
+              <button type="button" onClick={handleTogglePlay} className="flex flex-col items-center justify-center gap-1 rounded-lg border border-cyan-200/50 bg-[linear-gradient(145deg,rgba(34,211,238,.26),rgba(168,85,247,.12))] py-1.5 text-[8px] font-black text-cyan-50 shadow-[0_0_12px_rgba(34,211,238,.15)] transition hover:shadow-[0_0_18px_rgba(34,211,238,.32)]" title={isPlaying ? 'Pause' : 'Play'} aria-label={isPlaying ? 'Pause' : 'Play'}>
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}<span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
+              </button>
+              <button type="button" onClick={handleStop} className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 text-[8px] font-bold text-slate-300 transition hover:border-rose-300/30 hover:bg-rose-300/[0.08] hover:text-white" title="Stop playback" aria-label="Stop playback">
+                <Square className="h-3.5 w-3.5" /><span>STOP</span>
+              </button>
+              <button type="button" onClick={() => stepPreset(1)} className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 text-[8px] font-bold text-slate-300 transition hover:border-cyan-200/30 hover:bg-cyan-300/[0.08] hover:text-white" title="Next station preset" aria-label="Next station preset">
+                <SkipForward className="h-3.5 w-3.5" /><span>NEXT</span>
+              </button>
+              <button type="button" onClick={() => setIsRepeat(!isRepeat)} aria-pressed={isRepeat} className={`flex flex-col items-center justify-center gap-1 rounded-lg border py-1.5 text-[7px] font-bold ${isRepeat ? 'border-cyan-200/40 bg-cyan-300/15 text-cyan-100' : 'border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/10'}`} title="Toggle repeat" aria-label="Toggle repeat">
+                <Repeat2 className="h-3.5 w-3.5" /><span>REPEAT</span>
+              </button>
+              <button type="button" onClick={() => setIsRandom(!isRandom)} aria-pressed={isRandom} className={`flex flex-col items-center justify-center gap-1 rounded-lg border py-1.5 text-[7px] font-bold ${isRandom ? 'border-cyan-200/40 bg-cyan-300/15 text-cyan-100' : 'border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/10'}`} title="Toggle shuffle" aria-label="Toggle shuffle">
+                <Zap className="h-3.5 w-3.5" /><span>SHUFFLE</span>
+              </button>
+            </div>
+            <div className="mt-1.5 flex items-center justify-center gap-3 border-t border-white/[0.08] pt-1.5 text-[9px] font-mono text-slate-400">
+              <Volume2 className="h-3.5 w-3.5 text-cyan-200" />
+              <button type="button" onClick={handleVolumeDown} className="rounded px-1 text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Lower volume"><Minus className="h-3 w-3" /></button>
+              <span className="min-w-8 text-center">{Math.round(volume * 100)}%</span>
+              <button type="button" onClick={handleVolumeUp} className="rounded px-1 text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Raise volume"><Plus className="h-3 w-3" /></button>
+            </div>
+            </div>
+
+            {/* Legacy transport controls are replaced by the integrated dock above. */}
             <div 
-              className="absolute -left-12 top-1/2 -translate-y-1/2 w-26 h-52 border border-[#5a6066] rounded-2xl shadow-[0_12px_28px_rgba(0,0,0,0.5),inset_0_1px_2px_rgba(255,255,255,0.9),inset_0_-2px_4px_rgba(0,0,0,0.25)] p-1.5 flex flex-col justify-between z-20 font-mono text-[8px]"
+            className="hidden"
               style={{
                 background: 'linear-gradient(180deg, #e9ecee 0%, #c3c8cc 45%, #9aa0a6 100%)'
               }}
@@ -1109,7 +1225,7 @@ export const CivicMediaPlayer: React.FC = () => {
             {/* LAYER F: RIGHT PERIMETER TABS & CONTOUR CONTROLS     */}
             {/* Items 16-21 from render & Foyer Feature Tabs         */}
             {/* ---------------------------------------------------- */}
-            <div className="absolute -right-14 top-1/2 -translate-y-1/2 flex flex-col gap-1.5 z-20 font-mono text-[8px] font-bold">
+            <div className="hidden">
               {/* Tab 1: 🗺️ MINIMAP */}
               <button
                 onClick={() => setActiveTab('minimap')}
@@ -1234,7 +1350,7 @@ export const CivicMediaPlayer: React.FC = () => {
       {/* 3. STATIONS & CHANNEL EXPANDER DRAWER (Via ▲ OPEN)       */}
       {/* ======================================================== */}
       {showStationDrawer && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-label="Foyer FM station directory" className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-lg bg-gradient-to-b from-[#0f2a30]/95 to-[#081014]/95 border border-white/[0.12] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col max-h-[82vh] animate-in fade-in zoom-in-95">
             
             {/* Modal Header */}
@@ -1246,7 +1362,7 @@ export const CivicMediaPlayer: React.FC = () => {
                 </span>
                 <span className="text-[9px] bg-white/[0.06] px-1.5 py-0.5 rounded text-[#c9d0d6] font-mono">60,000+ STATIONS</span>
               </div>
-              <button onClick={() => setShowStationDrawer(false)} className="text-[#8d959c] hover:text-white p-1 cursor-pointer">
+              <button type="button" onClick={() => setShowStationDrawer(false)} aria-label="Close station directory" className="text-[#8d959c] hover:text-white p-1 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>

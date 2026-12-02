@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/gameStore';
 import { GodotFoyer, CivicMediaPlayer } from '../components';
 import { CIVICVERSE_LOGO } from '../assets/logo';
-import { ChevronDown, HelpCircle, Images, Maximize2, Minimize2, X } from 'lucide-react';
+import { ChevronDown, HelpCircle, Maximize2, Minimize2, X } from 'lucide-react';
 import { useMultiplayerStore } from '../services/multiplayer';
 
 const GalleryPanel = React.lazy(() => import('./GalleryPage'));
@@ -62,8 +62,8 @@ export default function FoyerPage() {
       {/* ======================================================== */}
       {/* 1. TOP BAR HEADER: OFFICIAL BRAND, CITIZENS & CONTROLS    */}
       {/* ======================================================== */}
-      <header className="h-12 bg-stainless-steel border-b border-stainless-steel px-4 flex items-center justify-between shrink-0 z-30 shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
-        <div className="flex items-center gap-4">
+      <header className="h-12 bg-stainless-steel border-b border-stainless-steel px-4 flex items-center gap-3 shrink-0 z-30 shadow-[0_12px_32px_rgba(0,0,0,0.6)]">
+        <div className="contents">
           <button 
             type="button"
             onClick={handleReturnToVault}
@@ -86,18 +86,9 @@ export default function FoyerPage() {
             <span className="text-cyan-400 font-black text-xs">{1 + peerCount}</span>
             <span className="text-gray-400 text-[10px] font-mono">/ 20</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsGalleryOpen(true)}
-            className="flex items-center gap-1.5 rounded-full border border-fuchsia-300/30 bg-[#141b27]/85 px-3 py-1.5 text-xs font-bold text-fuchsia-100 transition hover:border-fuchsia-200/70 hover:bg-fuchsia-300/10"
-            title="Open the Civic Gallery channel"
-          >
-            <Images className="h-3.5 w-3.5" />
-            Gallery
-          </button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="contents">
           {/* Clickable How to Play Header (Expands with controls) */}
           <div className="relative">
             <button
@@ -202,7 +193,7 @@ export default function FoyerPage() {
                   </div>
 
                   <div className="pt-1.5 text-[11px] text-gray-400 border-t border-[#1f2937]/50 leading-relaxed">
-                    <strong className="text-cyan-400 font-semibold">Foyer FM Console:</strong> Bottom media console manages music, trending, news, proximity chat and emojis all in one place!
+                    <strong className="text-cyan-400 font-semibold">Foyer FM Console:</strong> Manage music, trending, news, proximity chat and emojis all in one place!
                   </div>
                 </div>
               </div>
@@ -213,15 +204,14 @@ export default function FoyerPage() {
             type="button"
             onClick={handleReturnToVault}
             data-foyer-vault-pill
-            className="flex items-center gap-2 bg-[#141b27]/85 hover:bg-[#1a2334] border border-[#323d4e] rounded-full pl-1.5 pr-3 py-1 cursor-pointer hover:border-cyan-500/50 transition-all shadow-[0_0_12px_rgba(0,0,0,0.4)] outline-none"
+            className="ml-auto flex items-center gap-2 bg-[#141b27]/85 hover:bg-[#1a2334] border border-[#323d4e] rounded-full pl-1.5 pr-3 py-1 cursor-pointer hover:border-cyan-500/50 transition-all shadow-[0_0_12px_rgba(0,0,0,0.4)] outline-none"
             title="Return to Civic Vault"
           >
             <img
               src={user?.avatar || './images/streamer_metamike.jpg'}
-              alt="Avatar"
+              alt=""
               className="w-6 h-6 rounded-full object-cover border border-cyan-400"
             />
-            <span className="text-xs font-bold text-white">{user?.username || 'XJAY420X'}</span>
             <span className="text-[9px] bg-cyan-500/20 text-cyan-400 font-extrabold px-1.5 py-0.5 rounded-full uppercase">
               VAULT ⮌
             </span>
@@ -236,7 +226,7 @@ export default function FoyerPage() {
         {/* Full-Screen 3D Godot Three.js Metaverse Viewport */}
         <GodotFoyer onExit={() => nav('/vault')} />
 
-        {/* 1:1 Godot Mixmaster Media Player (Foyer FM) Asset at Bottom */}
+        {/* 1:1 Godot Mixmaster Media Player (Foyer FM) HUD */}
         <CivicMediaPlayer />
 
         <button
