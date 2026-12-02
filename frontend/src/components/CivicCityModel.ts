@@ -4770,13 +4770,11 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
     instances.instanceMatrix.needsUpdate = true;
     instances.castShadow = true;
     instances.receiveShadow = true;
-    cityGroup.add(instances);
   });
   Object.values(streetSignPanelInstances).forEach(instances => {
     instances.instanceMatrix.needsUpdate = true;
     instances.castShadow = false;
     instances.receiveShadow = false;
-    cityGroup.add(instances);
   });
 
   const yieldCanvas = document.createElement('canvas');
@@ -4897,7 +4895,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
             0.08,
             headZ + armDirection.z * 2
           );
-          cityGroup.add(streetLight, streetLight.target);
           streetSpotLights.push(streetLight);
 
           if (p % 8 === 0) {
@@ -4914,7 +4911,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
               .multiplyScalar(0.5);
             beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), beamDirection);
             beam.renderOrder = 1;
-            cityGroup.add(beam);
           }
         }
       });
@@ -5040,7 +5036,6 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
       0.08,
       headZ + armDirection.z * 4
     );
-    cityGroup.add(rLight, rLight.target);
     streetSpotLights.push(rLight);
   }
 
@@ -5148,9 +5143,7 @@ export function buildDetailedCity(scene: THREE.Scene, quality: GraphicsQuality =
   addMergedMesh(parcelGeometries, parcelMaterial, false, true);
   addMergedMesh(whitePaintGeometries, whitePaintMaterial, false, true);
   addMergedMesh(yellowPaintGeometries, yellowPaintMaterial, false, true);
-  addMergedMesh(poleGeometries, poleMaterial, true, true);
   addMergedMesh(stainlessGeometries, stainlessSteelMaterial, true, true);
-  addMergedMesh(lightGeometries, emissiveLightMaterial, false, false);
   const glazedFacadeMesh = addMergedMesh(bldgGlassGeometries, bldgGlassMaterial, true, true);
   if (glazedFacadeMesh) {
     const windowPanes = new THREE.Mesh(glazedFacadeMesh.geometry, bldgWindowPaneMaterial);

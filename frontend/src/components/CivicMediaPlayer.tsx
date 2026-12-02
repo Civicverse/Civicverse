@@ -234,6 +234,7 @@ export const CivicMediaPlayer: React.FC = () => {
       window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches
     ))
   );
+  const [dockPosition, setDockPosition] = useState({ top: 8, right: 120 });
   const [godseyeExpanded, setGodseyeExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<FoyerTabMode>('music');
   const [isRepeat, setIsRepeat] = useState<boolean>(true);
@@ -268,6 +269,31 @@ export const CivicMediaPlayer: React.FC = () => {
     window.addEventListener('civicverse:open-hud-chat', openChat);
     return () => window.removeEventListener('civicverse:open-hud-chat', openChat);
   }, []);
+
+  useEffect(() => {
+    if (!isMinimized) return;
+
+    const updateDockPosition = () => {
+      if (document.fullscreenElement) return;
+      const vaultPill = document.querySelector<HTMLElement>('[data-foyer-vault-pill]');
+      if (!vaultPill) return;
+      const bounds = vaultPill.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+
+      setDockPosition({
+        top: bounds.top + (bounds.height - 30) / 2,
+        right: window.innerWidth - bounds.left + 8
+      });
+    };
+
+    updateDockPosition();
+    window.addEventListener('resize', updateDockPosition);
+    document.addEventListener('fullscreenchange', updateDockPosition);
+    return () => {
+      window.removeEventListener('resize', updateDockPosition);
+      document.removeEventListener('fullscreenchange', updateDockPosition);
+    };
+  }, [isMinimized]);
 
   useEffect(() => {
     const onFullscreenChange = () => setGodseyeExpanded(document.fullscreenElement === godsEyeFrameRef.current);
@@ -609,7 +635,8 @@ export const CivicMediaPlayer: React.FC = () => {
       {isMinimized ? (
         <div 
           onClick={() => setIsMinimized(false)}
-          className="fixed bottom-9 right-6 z-40 bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.9)] cursor-pointer hover:scale-105 transition-transform landscape:bottom-auto landscape:top-14 landscape:right-4"
+          style={{ top: dockPosition.top, right: dockPosition.right }}
+          className="fixed z-40 bg-gradient-to-b from-[#f2f4f5] to-[#aeb4b9] border border-[#5a6066] rounded-full px-3.5 py-1.5 flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.9)] cursor-pointer hover:scale-105 transition-transform"
           title="Restore Godot Mixmaster (Foyer FM Console)"
         >
           <div className="w-5 h-5 rounded-full bg-[#0b1a1f] border border-[#5a6066] flex items-center justify-center">

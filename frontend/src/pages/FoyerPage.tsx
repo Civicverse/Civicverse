@@ -212,6 +212,7 @@ export default function FoyerPage() {
           <button 
             type="button"
             onClick={handleReturnToVault}
+            data-foyer-vault-pill
             className="flex items-center gap-2 bg-[#141b27]/85 hover:bg-[#1a2334] border border-[#323d4e] rounded-full pl-1.5 pr-3 py-1 cursor-pointer hover:border-cyan-500/50 transition-all shadow-[0_0_12px_rgba(0,0,0,0.4)] outline-none"
             title="Return to Civic Vault"
           >
